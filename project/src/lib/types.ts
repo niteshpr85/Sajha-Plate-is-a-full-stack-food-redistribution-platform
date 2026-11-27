@@ -1,0 +1,128 @@
+export type Role = 'donor' | 'ngo' | 'admin';
+export type AccountStatus = 'pending' | 'verified' | 'rejected';
+export type OfferStatus = 'available' | 'matched' | 'closed' | 'expired' | 'cancelled';
+export type RequestStatus =
+  | 'pending'
+  | 'approved'
+  | 'handover'
+  | 'completed'
+  | 'declined'
+  | 'cancelled';
+
+export interface User {
+  id: string;
+  role: Role;
+  name: string;
+  organization: string;
+  email: string;
+  phone: string;
+  area: string;
+  password: string;
+  status: AccountStatus;
+  createdAt: number;
+  lat: number;
+  lng: number;
+}
+
+export interface FoodOffer {
+  id: string;
+  donorId: string;
+  donorName: string;
+  donorOrg: string;
+  donorPhone?: string;
+  title: string;
+  category: string;
+  quantity: number;
+  unit: string;
+  servings: number;
+  readyAt: number;
+  pickupDeadline: number;
+  area: string;
+  address: string;
+  storage: string;
+  allergens: string;
+  photo?: string;
+  status: OfferStatus;
+  createdAt: number;
+  lat: number;
+  lng: number;
+}
+
+export interface FoodNeed {
+  id: string;
+  ngoId: string;
+  ngoName: string;
+  ngoOrg: string;
+  category: string;
+  minQty: number;
+  maxQty: number;
+  unit: string;
+  neededBy: number;
+  area: string;
+  notes: string;
+  status: 'open' | 'fulfilled' | 'closed';
+  createdAt: number;
+}
+
+export interface PickupRequest {
+  id: string;
+  offerId: string;
+  offerTitle?: string;
+  ngoId: string;
+  ngoName: string;
+  ngoOrg: string;
+  ngoPhone?: string;
+  donorId: string;
+  donorOrg?: string;
+  donorName?: string;
+  status: RequestStatus;
+  message: string;
+  pickupCode?: string;
+  actualQty?: number;
+  actualUnit?: string;
+  handoverNotes?: string;
+  ngoGreeting?: string;
+  proofPhoto?: string;
+  createdAt: number;
+  updatedAt: number;
+  completedAt?: number;
+  recordId?: string;
+}
+
+export interface Notification {
+  id: string;
+  userId: string;
+  text: string;
+  read: boolean;
+  createdAt: number;
+  kind: 'info' | 'success' | 'warning';
+}
+
+export interface DonationRecord {
+  id: string;
+  offerId: string;
+  donorId: string;
+  donorOrg: string;
+  donorName: string;
+  ngoId: string;
+  ngoOrg: string;
+  ngoName: string;
+  quantity: number;
+  unit: string;
+  servings: number;
+  completedAt: number;
+  title: string;
+  category: string;
+  ngoGreeting?: string;
+  proofPhoto?: string;
+}
+
+export interface DB {
+  users: User[];
+  offers: FoodOffer[];
+  needs: FoodNeed[];
+  requests: PickupRequest[];
+  records: DonationRecord[];
+  notifications: Notification[];
+  currentUserId: string | null;
+}

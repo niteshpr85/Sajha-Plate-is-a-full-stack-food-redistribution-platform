@@ -1,0 +1,11 @@
+﻿.env
+Backend/.env
+*.db
+.venv/
+.venv-1/
+Backend/.venv/
+node_modules/
+project/node_modules/
+__pycache__/
+Backend/__pycache__/
+project/dist/
