@@ -1,5 +1,6 @@
 import os
 import random
+import re
 import string
 from datetime import datetime
 
@@ -20,7 +21,8 @@ token_serializer = URLSafeTimedSerializer(app.secret_key)
 
 CORS(
     app,
-    resources={r"/api/*": {"origins": "*"}},
+    resources={r"/api/*": {"origins": re.compile(r".*")}},
+    supports_credentials=True,
     allow_headers=["Content-Type", "Authorization"],
     methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
 )
