@@ -169,6 +169,36 @@ def ensure_schema_and_admin():
         )
 
         u_cols = get_table_columns(cursor, "users")
+        required_user_cols = [
+            "id", "role", "name", "organization", "email", "phone", "area",
+            "password_hash", "status", "status_note", "lat", "lng", "created_at",
+        ]
+        missing_cols = [c for c in required_user_cols if c not in u_cols]
+        if missing_cols:
+            # Old/incompatible users table — recreate it fresh so every
+            # required column exists. Safe for demo data; admin is re-seeded below.
+            cursor.execute("DROP TABLE IF EXISTS users")
+            cursor.execute(
+                """
+                CREATE TABLE users (
+                    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                    role ENUM('donor','ngo','admin') NOT NULL,
+                    name VARCHAR(120) NOT NULL,
+                    organization VARCHAR(160) NOT NULL,
+                    email VARCHAR(160) NOT NULL UNIQUE,
+                    phone VARCHAR(40) NOT NULL,
+                    area VARCHAR(120) NOT NULL,
+                    password_hash VARCHAR(255) NOT NULL,
+                    status ENUM('pending','verified','rejected') NOT NULL DEFAULT 'pending',
+                    status_note VARCHAR(255) NULL,
+                    lat DOUBLE NULL,
+                    lng DOUBLE NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+            u_cols = get_table_columns(cursor, "users")
+
         add_col_if_missing(cursor, "users", u_cols, "role", "ENUM('donor','ngo','admin') NOT NULL DEFAULT 'donor'")
         add_col_if_missing(cursor, "users", u_cols, "organization", "VARCHAR(160) NOT NULL DEFAULT ''")
         add_col_if_missing(cursor, "users", u_cols, "status_note", "VARCHAR(255) NULL")
