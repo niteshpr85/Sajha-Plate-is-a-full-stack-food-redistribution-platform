@@ -169,6 +169,7 @@ def ensure_schema_and_admin():
         )
 
         u_cols = get_table_columns(cursor, "users")
+        add_col_if_missing(cursor, "users", u_cols, "role", "ENUM('donor','ngo','admin') NOT NULL DEFAULT 'donor'")
         add_col_if_missing(cursor, "users", u_cols, "status_note", "VARCHAR(255) NULL")
         add_col_if_missing(cursor, "users", u_cols, "lat", "DOUBLE NULL")
         add_col_if_missing(cursor, "users", u_cols, "lng", "DOUBLE NULL")

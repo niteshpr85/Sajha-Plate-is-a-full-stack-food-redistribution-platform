@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { apiFetch, mapApiUser, saveAuthToken, useApp } from '@/lib/context';
-import { Mail, Lock, ShieldCheck } from 'lucide-react';
+import { Mail, Lock } from 'lucide-react';
 
 export default function Login() {
   const { setSessionUser } = useApp();
@@ -68,14 +68,6 @@ export default function Login() {
             {loading ? 'Logging in...' : 'Log in'}
           </button>
         </form>
-
-        <div className="mt-6 rounded-xl border border-cream-200 bg-cream-50/70 p-3 text-xs text-forest-600 flex items-start gap-2">
-          <ShieldCheck size={16} className="text-forest-600 shrink-0 mt-0.5" />
-          <div>
-            <p className="font-semibold text-forest-800">Admin verification login</p>
-            <p>Admin email: <code className="font-mono">admin@sajhaplate.org</code> · Password: <code className="font-mono">admin12345</code></p>
-          </div>
-        </div>
 
         <p className="text-xs text-forest-500 mt-5 text-center">
           New here? <Link to="/register" className="font-semibold text-forest-700 underline underline-offset-2">Create an account</Link>
