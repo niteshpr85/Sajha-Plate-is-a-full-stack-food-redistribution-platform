@@ -1,23 +1,15 @@
-from getpass import getpass
-import mysql.connector
+import sqlite3
+from pathlib import Path
+
+db_path = Path(__file__).resolve().with_name("sajha_plate.db")
 
 try:
-    connection = mysql.connector.connect(
-        host="127.0.0.1",
-        port=3306,
-        user="root",
-        password=getpass("Workbench ka MySQL password: "),
-        database="sajha_plate",
-    )
-
+    connection = sqlite3.connect(db_path)
     cursor = connection.cursor()
-    cursor.execute("SHOW TABLES")
-
-    print("MySQL connection successful!")
+    cursor.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
+    print("SQLite connection successful!")
     print("Tables:", [row[0] for row in cursor.fetchall()])
-
     cursor.close()
     connection.close()
-
-except mysql.connector.Error as error:
+except sqlite3.Error as error:
     print("Connection failed:", error)

@@ -1,15 +1,13 @@
 import os
 import random
 import re
+import sqlite3
 import string
 from datetime import datetime
-
-import mysql.connector
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request, session
 from flask_cors import CORS
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
-from mysql.connector import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 
 load_dotenv()
@@ -28,38 +26,211 @@ CORS(
 )
 
 
+IntegrityError = sqlite3.IntegrityError
+
+
+class SQLiteCursor:
+    def __init__(self, cursor, dictionary=False):
+        self._cursor = cursor
+        self.dictionary = dictionary
+
+    def execute(self, query, params=None):
+        query = query.replace("%s", "?")
+        if params is None:
+            return self._cursor.execute(query)
+        return self._cursor.execute(query, params)
+
+    def fetchone(self):
+        row = self._cursor.fetchone()
+        if row is None:
+            return None
+        if self.dictionary:
+            return dict(zip([column[0] for column in self._cursor.description], row))
+        return row
+
+    def fetchall(self):
+        rows = self._cursor.fetchall()
+        if self.dictionary:
+            columns = [column[0] for column in self._cursor.description]
+            return [dict(zip(columns, row)) for row in rows]
+        return rows
+
+    @property
+    def lastrowid(self):
+        return self._cursor.lastrowid
+
+    @property
+    def rowcount(self):
+        return self._cursor.rowcount
+
+    def close(self):
+        self._cursor.close()
+
+
+class SQLiteConnection:
+    def __init__(self, path):
+        self._connection = sqlite3.connect(path, check_same_thread=False)
+        self._connection.row_factory = sqlite3.Row
+
+    def cursor(self, dictionary=False):
+        return SQLiteCursor(self._connection.cursor(), dictionary=dictionary)
+
+    def commit(self):
+        self._connection.commit()
+
+    def rollback(self):
+        self._connection.rollback()
+
+    def close(self):
+        self._connection.close()
+
+    def is_connected(self):
+        return True
+
+
 def get_db_connection():
-    cfg = dict(
-        host=os.getenv("MYSQL_HOST", "127.0.0.1"),
-        port=int(os.getenv("MYSQL_PORT", "3306")),
-        user=os.getenv("MYSQL_USER", "root"),
-        password=os.getenv("MYSQL_PASSWORD", ""),
-        database=os.getenv("MYSQL_DATABASE", "sajha_plate"),
+    db_path = os.getenv(
+        "DATABASE_PATH",
+        os.path.join(os.path.dirname(__file__), "sajha_plate.db"),
     )
-    if os.getenv("MYSQL_SSL", "").lower() in ("1", "true", "required"):
-        cfg["ssl_disabled"] = False
-    return mysql.connector.connect(**cfg)
+    db_directory = os.path.dirname(db_path)
+    if db_directory:
+        os.makedirs(db_directory, exist_ok=True)
+    return SQLiteConnection(db_path)
 
 
-def get_table_columns(cursor, table_name):
-    cursor.execute(
-        """
-        SELECT COLUMN_NAME, DATA_TYPE
-        FROM INFORMATION_SCHEMA.COLUMNS
-        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s
-        """,
-        (table_name,),
-    )
-    return {r["COLUMN_NAME"]: r["DATA_TYPE"] for r in cursor.fetchall()}
+def ensure_sqlite_schema():
+    connection = get_db_connection()
+    cursor = connection.cursor()
+    def ensure_column(table, column, type_definition):
+        cursor.execute(f"PRAGMA table_info({table})")
+        columns = {row[1] for row in cursor.fetchall()}
+        if column not in columns:
+            cursor.execute(f"ALTER TABLE {table} ADD COLUMN {column} {type_definition}")
 
-
-def add_col_if_missing(cursor, table_name, cols, col_name, col_def):
-    if col_name not in cols:
-        cursor.execute(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_def}")
-        cols[col_name] = col_def
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            role TEXT NOT NULL,
+            name TEXT NOT NULL,
+            organization TEXT NOT NULL,
+            email TEXT NOT NULL UNIQUE,
+            phone TEXT NOT NULL,
+            area TEXT NOT NULL,
+            password_hash TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            status_note TEXT,
+            lat REAL,
+            lng REAL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS food_offers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            donor_id INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            category TEXT NOT NULL,
+            quantity REAL NOT NULL,
+            unit TEXT NOT NULL,
+            servings INTEGER DEFAULT 10,
+            ready_at TEXT,
+            pickup_deadline TEXT,
+            area TEXT NOT NULL,
+            address TEXT NOT NULL,
+            storage_notes TEXT,
+            allergens TEXT,
+            photo_data TEXT,
+            lat REAL,
+            lng REAL,
+            status TEXT NOT NULL DEFAULT 'available',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS food_needs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ngo_id INTEGER NOT NULL,
+            category TEXT NOT NULL,
+            min_quantity REAL NOT NULL,
+            max_quantity REAL NOT NULL,
+            unit TEXT NOT NULL,
+            needed_by TEXT,
+            area TEXT NOT NULL,
+            notes TEXT,
+            status TEXT NOT NULL DEFAULT 'open',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS pickup_requests (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            offer_id INTEGER NOT NULL,
+            ngo_id INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            message TEXT,
+            pickup_code TEXT,
+            actual_qty REAL,
+            actual_unit TEXT,
+            handover_notes TEXT,
+            ngo_greeting TEXT,
+            proof_photo_data TEXT,
+            record_code TEXT,
+            completed_at TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS donation_records (
+            id TEXT PRIMARY KEY,
+            request_id INTEGER NOT NULL UNIQUE,
+            offer_id INTEGER NOT NULL,
+            donor_id INTEGER NOT NULL,
+            ngo_id INTEGER NOT NULL,
+            quantity REAL NOT NULL,
+            unit TEXT NOT NULL,
+            servings INTEGER DEFAULT 0,
+            ngo_greeting TEXT,
+            proof_photo_data TEXT,
+            completed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    ensure_column("users", "status_note", "TEXT")
+    ensure_column("users", "lat", "REAL")
+    ensure_column("users", "lng", "REAL")
+    ensure_column("food_offers", "address", "TEXT")
+    ensure_column("food_offers", "storage_notes", "TEXT")
+    ensure_column("food_offers", "photo_data", "TEXT")
+    ensure_column("food_offers", "lat", "REAL")
+    ensure_column("food_offers", "lng", "REAL")
+    ensure_column("pickup_requests", "actual_qty", "REAL")
+    ensure_column("pickup_requests", "actual_unit", "TEXT")
+    ensure_column("pickup_requests", "handover_notes", "TEXT")
+    ensure_column("pickup_requests", "ngo_greeting", "TEXT")
+    ensure_column("pickup_requests", "proof_photo_data", "TEXT")
+    ensure_column("pickup_requests", "record_code", "TEXT")
+    ensure_column("pickup_requests", "completed_at", "TEXT")
+    cursor.execute("SELECT id FROM users WHERE role = 'admin' LIMIT 1")
+    if not cursor.fetchone():
+        cursor.execute(
+            """INSERT INTO users
+               (role, name, organization, email, phone, area, password_hash, status, status_note)
+               VALUES ('admin', 'Sajha Admin', 'Sajha Plate Admin',
+                       ?, '9000000000', 'Gomti Nagar', ?, 'verified',
+                       'System administrator')""",
+            (
+                os.getenv("ADMIN_EMAIL", "admin@sajhaplate.org"),
+                generate_password_hash(os.getenv("ADMIN_PASSWORD", "admin12345")),
+            ),
+        )
+    connection.commit()
+    cursor.close()
+    connection.close()
 
 
 def ensure_schema_and_admin():
+    ensure_sqlite_schema()
+    return
     connection = None
     cursor = None
     try:
@@ -257,6 +428,12 @@ def to_ms(val):
         return 0
     if hasattr(val, "timestamp"):
         return int(val.timestamp() * 1000)
+    if isinstance(val, str):
+        try:
+            parsed = datetime.fromisoformat(val.replace("Z", "+00:00"))
+            return int(parsed.timestamp() * 1000)
+        except Exception:
+            return 0
     return 0
 
 
@@ -392,12 +569,12 @@ def health():
     try:
         connection = get_db_connection()
         cursor = connection.cursor()
-        cursor.execute("SELECT DATABASE()")
-        database_name = cursor.fetchone()[0]
+        cursor.execute("SELECT 1")
+        cursor.fetchone()
         return jsonify({
             "ok": True,
-            "message": "Connected to MySQL successfully",
-            "database": database_name,
+            "message": "Connected to SQLite successfully",
+            "database": "SQLite",
         })
     except Exception as error:
         return jsonify({"ok": False, "message": "Database connection failed", "error": str(error)}), 500

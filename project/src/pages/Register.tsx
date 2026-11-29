@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AREAS } from '@/lib/store';
+import { API_BASE } from '@/lib/context';
 import { User, Building2, Mail, Phone, MapPin, Lock, ShieldCheck, ArrowRight } from 'lucide-react';
 import type { Role } from '@/lib/types';
-
-const API_BASE = import.meta.env.VITE_API_URL || 'http://127.0.0.1:5000';
 
 export default function Register() {
   const [role, setRole] = useState<Role>('donor');

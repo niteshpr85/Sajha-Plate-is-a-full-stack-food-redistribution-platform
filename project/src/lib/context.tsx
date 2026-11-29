@@ -2,7 +2,10 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import type { DB, User } from '@/lib/types';
 import { AREAS, loadDB, saveDB, resetDB } from '@/lib/store';
 
-export const API_BASE = import.meta.env.VITE_API_URL || 'http://127.0.0.1:5000';
+const configuredApiUrl = import.meta.env.VITE_API_URL || 'http://127.0.0.1:5000';
+export const API_BASE = /^https?:\/\//i.test(configuredApiUrl)
+  ? configuredApiUrl
+  : `https://${configuredApiUrl}`;
 const TOKEN_KEY = 'sajha_auth_token';
 
 export function saveAuthToken(token: string | null) {
