@@ -25,10 +25,7 @@ services:
     staticPublishPath: ./dist
     envVars:
       - key: VITE_API_URL
-        fromService:
-          type: web
-          name: sajha-plate-api
-          property: host
+        value: https://sajha-plate-api.onrender.com
     routes:
       - type: rewrite
         source: /*
