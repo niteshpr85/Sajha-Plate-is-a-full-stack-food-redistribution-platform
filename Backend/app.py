@@ -99,6 +99,11 @@ def get_db_connection():
     return SQLiteConnection(db_path)
 
 
+def get_table_columns(cursor, table_name):
+    cursor.execute(f"PRAGMA table_info({table_name})")
+    return {row["name"]: row["type"] for row in cursor.fetchall()}
+
+
 def ensure_sqlite_schema():
     connection = get_db_connection()
     cursor = connection.cursor()
