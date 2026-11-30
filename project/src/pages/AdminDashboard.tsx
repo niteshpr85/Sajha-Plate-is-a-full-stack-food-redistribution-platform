@@ -47,6 +47,7 @@ interface AdminOfferRow {
   category: string;
   quantity: number;
   unit: string;
+  photo?: string;
   area: string;
   status: string;
   createdAt: number;
@@ -438,12 +439,21 @@ export default function AdminDashboard() {
             <div className="space-y-2">
               {offers.map((o) => (
                 <div key={o.id} className="card p-4 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <p className="font-semibold text-forest-900">{o.title}</p>
-                    <p className="text-xs text-forest-600">
-                      Posted by <strong>{o.donorOrg}</strong> ({o.donorName}) · {o.area} · {o.quantity} {o.unit} ·{' '}
-                      {FMT(o.createdAt)}
-                    </p>
+                  <div className="flex min-w-0 items-center gap-4">
+                    {o.photo && (
+                      <img
+                        src={o.photo}
+                        alt={o.title}
+                        className="h-20 w-20 shrink-0 rounded-lg object-cover"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <p className="font-semibold text-forest-900">{o.title}</p>
+                      <p className="text-xs text-forest-600">
+                        Posted by <strong>{o.donorOrg}</strong> ({o.donorName}) · {o.area} · {o.quantity} {o.unit} ·{' '}
+                        {FMT(o.createdAt)}
+                      </p>
+                    </div>
                   </div>
                   <Badge
                     tone={o.status === 'available' ? 'green' : o.status === 'matched' ? 'amber' : 'gray'}
