@@ -99,7 +99,7 @@ def get_db_connection():
     return SQLiteConnection(db_path)
 
 
-def get_table_columns(cursor, table_name):
+def sqlite_table_columns(cursor, table_name):
     cursor.execute(f"PRAGMA table_info({table_name})")
     return {row["name"]: row["type"] for row in cursor.fetchall()}
 
@@ -344,7 +344,7 @@ def ensure_schema_and_admin():
             """
         )
 
-        u_cols = get_table_columns(cursor, "users")
+        u_cols = sqlite_table_columns(cursor, "users")
         required_user_cols = [
             "id", "role", "name", "organization", "email", "phone", "area",
             "password_hash", "status", "status_note", "lat", "lng", "created_at",
@@ -373,7 +373,7 @@ def ensure_schema_and_admin():
                 )
                 """
             )
-            u_cols = get_table_columns(cursor, "users")
+            u_cols = sqlite_table_columns(cursor, "users")
 
         add_col_if_missing(cursor, "users", u_cols, "role", "ENUM('donor','ngo','admin') NOT NULL DEFAULT 'donor'")
         add_col_if_missing(cursor, "users", u_cols, "organization", "VARCHAR(160) NOT NULL DEFAULT ''")
@@ -381,7 +381,7 @@ def ensure_schema_and_admin():
         add_col_if_missing(cursor, "users", u_cols, "lat", "DOUBLE NULL")
         add_col_if_missing(cursor, "users", u_cols, "lng", "DOUBLE NULL")
 
-        fo_cols = get_table_columns(cursor, "food_offers")
+        fo_cols = sqlite_table_columns(cursor, "food_offers")
         add_col_if_missing(cursor, "food_offers", fo_cols, "lat", "DOUBLE NULL")
         add_col_if_missing(cursor, "food_offers", fo_cols, "lng", "DOUBLE NULL")
         add_col_if_missing(cursor, "food_offers", fo_cols, "photo_data", "LONGTEXT NULL")
@@ -389,7 +389,7 @@ def ensure_schema_and_admin():
         add_col_if_missing(cursor, "food_offers", fo_cols, "storage_notes", "VARCHAR(255) NULL")
         add_col_if_missing(cursor, "food_offers", fo_cols, "allergens", "VARCHAR(255) NULL")
 
-        pr_cols = get_table_columns(cursor, "pickup_requests")
+        pr_cols = sqlite_table_columns(cursor, "pickup_requests")
         add_col_if_missing(cursor, "pickup_requests", pr_cols, "ngo_greeting", "TEXT NULL")
         add_col_if_missing(cursor, "pickup_requests", pr_cols, "proof_photo_data", "LONGTEXT NULL")
         add_col_if_missing(cursor, "pickup_requests", pr_cols, "pickup_code", "VARCHAR(20) NULL")
@@ -399,7 +399,7 @@ def ensure_schema_and_admin():
         add_col_if_missing(cursor, "pickup_requests", pr_cols, "record_code", "VARCHAR(40) NULL")
         add_col_if_missing(cursor, "pickup_requests", pr_cols, "completed_at", "DATETIME NULL")
 
-        dr_cols = get_table_columns(cursor, "donation_records")
+        dr_cols = sqlite_table_columns(cursor, "donation_records")
         add_col_if_missing(cursor, "donation_records", dr_cols, "servings", "INT DEFAULT 0")
         add_col_if_missing(cursor, "donation_records", dr_cols, "ngo_greeting", "TEXT NULL")
         add_col_if_missing(cursor, "donation_records", dr_cols, "proof_photo_data", "LONGTEXT NULL")
@@ -802,7 +802,7 @@ def create_offer_api():
         if not title or not address or quantity <= 0:
             return jsonify({"ok": False, "message": "Food title, exact pickup address, and a positive quantity are required."}), 400
 
-        fo_cols = get_table_columns(cursor, "food_offers")
+        fo_cols = sqlite_table_columns(cursor, "food_offers")
         insert_map = {
             "donor_id": me["id"],
             "title": title,
@@ -850,6 +850,7 @@ def create_offer_api():
         connection.commit()
         return jsonify({"ok": True, "message": "Surplus food offer published successfully."}), 201
     except Exception as error:
+        app.logger.exception("Failed to create food offer")
         return jsonify({"ok": False, "message": str(error)}), 500
     finally:
         if cursor:
@@ -870,7 +871,7 @@ def update_offer_api(offer_id):
         if not me or me["role"] != "donor":
             return jsonify({"ok": False, "message": "Unauthorized."}), 403
 
-        fo_cols = get_table_columns(cursor, "food_offers")
+        fo_cols = sqlite_table_columns(cursor, "food_offers")
         updates = {
             "title": str(data.get("title", "")).strip(),
             "category": str(data.get("category", "Cooked meal")).strip(),
@@ -1112,7 +1113,7 @@ def create_request_api():
         if cursor.fetchone():
             return jsonify({"ok": False, "message": "You already have an active pickup request for this offer."}), 409
 
-        pr_cols = get_table_columns(cursor, "pickup_requests")
+        pr_cols = sqlite_table_columns(cursor, "pickup_requests")
         insert_map = {
             "offer_id": offer_id,
             "ngo_id": me["id"],
@@ -1273,7 +1274,7 @@ def submit_handover_api(req_id):
         greeting = str(data.get("greeting", "")).strip()
         photo = data.get("photo") or None
 
-        pr_cols = get_table_columns(cursor, "pickup_requests")
+        pr_cols = sqlite_table_columns(cursor, "pickup_requests")
         updates = {
             "status": "handover",
             "actual_qty": qty,
