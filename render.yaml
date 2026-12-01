@@ -12,6 +12,8 @@ services:
         value: /tmp/sajha_plate.db
       - key: FLASK_SECRET_KEY
         generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false
       - key: ADMIN_EMAIL
         value: admin@sajhaplate.org
       - key: ADMIN_PASSWORD

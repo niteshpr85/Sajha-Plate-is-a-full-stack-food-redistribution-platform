@@ -13,6 +13,7 @@ import AdminDashboard from '@/pages/AdminDashboard';
 import { RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import ChatWidget from '@/components/ChatWidget';
 
 function Shell() {
   const { user, reset } = useApp();
@@ -65,6 +66,7 @@ function Shell() {
         onConfirm={() => { reset(); setShowReset(false); nav('/'); }}
         onCancel={() => setShowReset(false)}
       />
+      <ChatWidget />
     </div>
   );
 }

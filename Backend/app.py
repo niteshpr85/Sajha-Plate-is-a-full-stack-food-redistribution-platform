@@ -1,8 +1,11 @@
+import json
 import os
 import random
 import re
 import sqlite3
 import string
+import urllib.error
+import urllib.request
 from datetime import datetime
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request, session
@@ -588,6 +591,76 @@ def health():
             cursor.close()
         if connection and connection.is_connected():
             connection.close()
+
+
+@app.post("/api/chat")
+def chat():
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        return jsonify({"ok": False, "message": "AI chat is not configured. Set GEMINI_API_KEY on the backend."}), 503
+
+    if request.content_length and request.content_length > 32 * 1024:
+        return jsonify({"ok": False, "message": "The chat request is too large."}), 413
+
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({"ok": False, "message": "The chat request must be a JSON object."}), 400
+    raw_messages = data.get("messages")
+    if not isinstance(raw_messages, list) or not raw_messages or len(raw_messages) > 12:
+        return jsonify({"ok": False, "message": "Send between 1 and 12 chat messages."}), 400
+
+    messages = []
+    for message in raw_messages:
+        if not isinstance(message, dict):
+            return jsonify({"ok": False, "message": "Each chat message must include a role and text."}), 400
+        role = message.get("role")
+        text = message.get("text")
+        if role not in ("user", "assistant") or not isinstance(text, str) or not text.strip() or len(text) > 2000:
+            return jsonify({"ok": False, "message": "Chat messages must have a valid role and contain 1 to 2000 characters."}), 400
+        messages.append({
+            "role": "user" if role == "user" else "model",
+            "parts": [{"text": text.strip()}],
+        })
+
+    if messages[-1]["role"] != "user":
+        return jsonify({"ok": False, "message": "The latest chat message must be from the user."}), 400
+
+    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    payload = {
+        "systemInstruction": {
+            "parts": [{
+                "text": (
+                    "You are Sajha Plate's helpful AI assistant. Answer general questions clearly and "
+                    "help users understand this surplus-food coordination platform: donors post surplus "
+                    "food, verified NGOs request pickups, donors approve requests and share pickup details, "
+                    "and both parties confirm handover. Be honest when you do not know something. You "
+                    "cannot see live offers, user accounts, or private app data. For food safety, give "
+                    "cautious general information and direct users to local food-safety authorities for "
+                    "decisions about specific food."
+                )
+            }]
+        },
+        "contents": messages,
+        "generationConfig": {"maxOutputTokens": 512, "temperature": 0.6},
+    }
+    upstream_request = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+        method="POST",
+    )
+
+    try:
+        with urllib.request.urlopen(upstream_request, timeout=30) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        answer = result["candidates"][0]["content"]["parts"][0]["text"].strip()
+        if not answer:
+            raise ValueError("Gemini returned an empty response.")
+        return jsonify({"ok": True, "answer": answer})
+    except (urllib.error.URLError, TimeoutError, KeyError, IndexError, TypeError, ValueError, AttributeError):
+        app.logger.exception("Gemini chat request failed")
+        return jsonify({"ok": False, "message": "The AI assistant could not respond. Please try again."}), 502
 
 
 @app.post("/api/register")
