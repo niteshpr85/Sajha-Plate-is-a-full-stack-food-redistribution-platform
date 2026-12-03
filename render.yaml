@@ -10,6 +10,8 @@ services:
     envVars:
       - key: DATABASE_PATH
         value: /tmp/sajha_plate.db
+      - key: FRONTEND_ORIGINS
+        value: https://sajha-plate-site.onrender.com
       - key: FLASK_SECRET_KEY
         generateValue: true
       - key: GEMINI_API_KEY

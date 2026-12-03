@@ -6,15 +6,18 @@ db_path = Path(__file__).resolve().with_name("sajha_plate.db")
 schema = """
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    role TEXT NOT NULL CHECK (role IN ('donor', 'ngo', 'admin')),
+    role TEXT NOT NULL,
     name TEXT NOT NULL,
     organization TEXT NOT NULL,
     email TEXT NOT NULL COLLATE NOCASE UNIQUE,
     phone TEXT NOT NULL,
     area TEXT NOT NULL,
     password_hash TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'pending'
-        CHECK (status IN ('pending', 'verified', 'rejected')),
+    status TEXT NOT NULL DEFAULT 'pending',
+    status_note TEXT,
+    volunteer_available INTEGER NOT NULL DEFAULT 1,
+    lat REAL,
+    lng REAL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -42,14 +45,18 @@ CREATE TABLE IF NOT EXISTS pickup_requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     offer_id INTEGER NOT NULL REFERENCES food_offers(id),
     ngo_id INTEGER NOT NULL REFERENCES users(id),
-    status TEXT NOT NULL DEFAULT 'pending'
-        CHECK (status IN ('pending', 'approved', 'handover', 'completed', 'declined', 'cancelled')),
+    status TEXT NOT NULL DEFAULT 'pending',
     message TEXT,
     pickup_code TEXT,
     actual_quantity REAL,
     actual_unit TEXT,
     handover_notes TEXT,
     proof_photo_path TEXT,
+    proof_photo_data TEXT,
+    ngo_greeting TEXT,
+    record_code TEXT,
+    volunteer_id INTEGER,
+    completed_at TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );

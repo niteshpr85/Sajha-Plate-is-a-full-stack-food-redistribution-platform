@@ -20,11 +20,12 @@ import {
   Mail,
   MapPin,
   RotateCcw,
+  Download,
 } from 'lucide-react';
 
 interface AdminUserRow {
   id: string;
-  role: 'donor' | 'ngo';
+  role: 'donor' | 'ngo' | 'volunteer';
   name: string;
   organization: string;
   email: string;
@@ -36,6 +37,11 @@ interface AdminUserRow {
   offersCount: number;
   requestsCount: number;
   donationsCount: number;
+}
+
+interface AdminAnalytics {
+  monthly: { month: string; donations: number }[];
+  categories: { category: string; donations: number; quantity: number }[];
 }
 
 interface AdminOfferRow {
@@ -81,8 +87,9 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [activeTab, setActiveTab] = useState<ActiveTab>('pending');
-  const [roleFilter, setRoleFilter] = useState<'all' | 'donor' | 'ngo'>('all');
+  const [roleFilter, setRoleFilter] = useState<'all' | 'donor' | 'ngo' | 'volunteer'>('all');
   const [search, setSearch] = useState('');
+  const [analytics, setAnalytics] = useState<AdminAnalytics>({ monthly: [], categories: [] });
 
   // Modal state for Verify / Reject with reason
   const [actionModal, setActionModal] = useState<{
@@ -103,13 +110,14 @@ export default function AdminDashboard() {
       const res = await apiFetch('/api/admin/overview');
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        setErrorMsg(data.message || 'Could not load admin overview from MySQL.');
+        setErrorMsg(data.message || 'Could not load admin overview from the server.');
         return;
       }
       setUsers(data.users || []);
       setOffers(data.offers || []);
       setRequests(data.requests || []);
       setRecordsCount(data.recordsCount || 0);
+      setAnalytics(data.analytics || { monthly: [], categories: [] });
     } catch {
       setErrorMsg('Could not connect to backend server.');
     } finally {
@@ -149,8 +157,6 @@ export default function AdminDashboard() {
     return base;
   }, [users, pendingUsers, verifiedUsers, rejectedUsers, activeTab, roleFilter, search]);
 
-  if (!user) return null;
-
   const openActionModal = (target: AdminUserRow, targetStatus: 'verified' | 'rejected' | 'pending') => {
     setActionModal({ user: target, targetStatus });
     setNoteInput(targetStatus === 'verified' ? 'Documents & contact details verified' : '');
@@ -187,6 +193,24 @@ export default function AdminDashboard() {
     }
   };
 
+  const exportReport = async () => {
+    try {
+      const response = await apiFetch('/api/admin/report.csv');
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.message || 'Could not download the report.');
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'sajha-plate-donations.csv';
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (cause) {
+      setErrorMsg(cause instanceof Error ? cause.message : 'Could not download the report.');
+    }
+  };
+
   const selectedUserOffers = useMemo(
     () => (selectedUser ? offers.filter((o) => o.donorId === selectedUser.id) : []),
     [selectedUser, offers]
@@ -200,6 +224,8 @@ export default function AdminDashboard() {
     [selectedUser, requests]
   );
 
+  if (!user) return null;
+
   return (
     <div className="max-w-6xl mx-auto px-4 py-8">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
@@ -210,13 +236,18 @@ export default function AdminDashboard() {
           <div>
             <h1 className="font-serif text-2xl font-semibold text-forest-900">Admin control center</h1>
             <p className="text-sm text-forest-500">
-              Live MySQL data — click any card below to inspect accounts, reasons, offers, and pickup requests.
+              Live SQLite data — review accounts, pickup activity, and verified donation records.
             </p>
           </div>
         </div>
-        <button onClick={loadOverview} className="btn-secondary text-sm flex items-center gap-1.5">
-          <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh live data
-        </button>
+        <div className="flex gap-2">
+          <button onClick={exportReport} className="btn-secondary text-sm flex items-center gap-1.5">
+            <Download size={14} /> Export donation CSV
+          </button>
+          <button onClick={loadOverview} className="btn-secondary text-sm flex items-center gap-1.5">
+            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh live data
+          </button>
+        </div>
       </div>
 
       {errorMsg && (
@@ -278,17 +309,62 @@ export default function AdminDashboard() {
         />
       </div>
 
+      <section className="grid gap-4 mb-6 lg:grid-cols-2" aria-label="Donation analytics">
+        <div className="card p-4">
+          <h2 className="font-serif font-semibold text-forest-900">Completed donations by month</h2>
+          {analytics.monthly.length === 0 ? (
+            <p className="mt-3 text-xs text-forest-500">Completed donation history will appear here.</p>
+          ) : (
+            <div className="mt-4 flex h-36 items-end gap-2 border-b border-cream-200 px-1">
+              {analytics.monthly.map((item) => {
+                const max = Math.max(...analytics.monthly.map((entry) => entry.donations), 1);
+                return (
+                  <div key={item.month} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1">
+                    <span className="text-[10px] text-forest-600">{item.donations}</span>
+                    <div className="w-full rounded-t bg-forest-500" style={{ height: `${Math.max(5, (item.donations / max) * 100)}%` }} />
+                    <span className="truncate text-[9px] text-forest-500">{item.month.slice(5)}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+        <div className="card p-4">
+          <h2 className="font-serif font-semibold text-forest-900">Donations by food category</h2>
+          {analytics.categories.length === 0 ? (
+            <p className="mt-3 text-xs text-forest-500">Category totals will appear after donations are completed.</p>
+          ) : (
+            <div className="mt-3 space-y-2">
+              {analytics.categories.map((item) => {
+                const max = Math.max(...analytics.categories.map((entry) => entry.donations), 1);
+                return (
+                  <div key={item.category}>
+                    <div className="mb-1 flex justify-between text-xs text-forest-700">
+                      <span>{item.category}</span><span>{item.donations}</span>
+                    </div>
+                    <div className="h-2 overflow-hidden rounded-full bg-cream-100">
+                      <div className="h-full rounded-full bg-amber-400" style={{ width: `${(item.donations / max) * 100}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <p className="mt-3 text-[11px] text-forest-500">Counts use donor-confirmed completed records; category quantities are not combined across different units.</p>
+        </div>
+      </section>
+
       {/* USERS VIEWS (Pending / Verified / Rejected / All) */}
       {activeTab !== 'offers' && activeTab !== 'requests' && (
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-serif text-lg font-semibold text-forest-900 capitalize">
-              {activeTab === 'all_users' ? 'All registered donors & NGOs' : `${activeTab} accounts`} ({displayedUsers.length})
+              {activeTab === 'all_users' ? 'All registered donors, NGOs & volunteers' : `${activeTab} accounts`} ({displayedUsers.length})
             </h2>
 
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex rounded-lg border border-cream-200 bg-white p-0.5 text-xs">
-                {(['all', 'donor', 'ngo'] as const).map((r) => (
+                {(['all', 'donor', 'ngo', 'volunteer'] as const).map((r) => (
                   <button
                     key={r}
                     onClick={() => setRoleFilter(r)}
@@ -296,7 +372,7 @@ export default function AdminDashboard() {
                       roleFilter === r ? 'bg-forest-700 text-white' : 'text-forest-600 hover:bg-cream-100'
                     }`}
                   >
-                    {r === 'all' ? 'All roles' : r === 'donor' ? 'Donors' : 'NGOs'}
+                    {r === 'all' ? 'All roles' : r === 'donor' ? 'Donors' : r === 'ngo' ? 'NGOs' : 'Volunteers'}
                   </button>
                 ))}
               </div>
@@ -314,7 +390,7 @@ export default function AdminDashboard() {
           </div>
 
           {loading ? (
-            <div className="card p-6 text-sm text-forest-500">Loading live accounts from MySQL...</div>
+            <div className="card p-6 text-sm text-forest-500">Loading live accounts from SQLite...</div>
           ) : displayedUsers.length === 0 ? (
             <EmptyState
               icon={<Check size={26} />}
@@ -423,16 +499,16 @@ export default function AdminDashboard() {
         </section>
       )}
 
-      {/* OFFERS TAB (Live MySQL food_offers) */}
+      {/* OFFERS TAB (Live SQLite food_offers) */}
       {activeTab === 'offers' && (
         <section className="space-y-3">
           <h2 className="font-serif text-lg font-semibold text-forest-900">
-            All Food Offers in MySQL ({offers.length})
+            All Food Offers in SQLite ({offers.length})
           </h2>
           {offers.length === 0 ? (
             <EmptyState
               icon={<Package size={26} />}
-              title="No food offers posted in MySQL yet"
+              title="No food offers posted in SQLite yet"
               message="Once verified donors post surplus food from Donor Dashboard, every offer will appear here with donor details."
             />
           ) : (
@@ -468,16 +544,16 @@ export default function AdminDashboard() {
         </section>
       )}
 
-      {/* PICKUP REQUESTS TAB (Live MySQL pickup_requests) */}
+      {/* PICKUP REQUESTS TAB (Live SQLite pickup_requests) */}
       {activeTab === 'requests' && (
         <section className="space-y-3">
           <h2 className="font-serif text-lg font-semibold text-forest-900">
-            All NGO Pickup Requests in MySQL ({requests.length})
+            All NGO Pickup Requests in SQLite ({requests.length})
           </h2>
           {requests.length === 0 ? (
             <EmptyState
               icon={<ClipboardList size={26} />}
-              title="No pickup requests in MySQL yet"
+              title="No pickup requests in SQLite yet"
               message="When verified NGOs send pickup requests for food offers, full coordination history will appear here."
             />
           ) : (
@@ -524,8 +600,8 @@ export default function AdminDashboard() {
             <div className="mt-4">
               <label className="label text-xs">
                 {actionModal.targetStatus === 'rejected'
-                  ? 'Reason for rejection (Required — saved in MySQL)'
-                  : 'Admin verification note (Optional — saved in MySQL)'}
+                  ? 'Reason for rejection (Required — saved in SQLite)'
+                  : 'Admin verification note (Optional — saved in SQLite)'}
               </label>
               <textarea
                 className="input min-h-[80px] text-sm"

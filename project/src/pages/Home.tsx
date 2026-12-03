@@ -1,16 +1,7 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight, HandHeart, HeartHandshake, Search, ShieldCheck, Clock, MapPin, Users, ChevronRight, Sparkles } from 'lucide-react';
+import { ArrowRight, HandHeart, HeartHandshake, ShieldCheck, Clock, MapPin, ChevronRight } from 'lucide-react';
 import { useApp } from '@/lib/context';
 import Badge from '@/components/Badge';
-
-const steps = [
-  { icon: HeartHandshake, title: 'NGO posts a need', desc: 'An NGO lists the food it needs, with category, quantity, and timing.' },
-  { icon: HandHeart, title: 'Donor posts surplus', desc: 'A restaurant or caterer lists safe surplus food with pickup details.' },
-  { icon: Search, title: 'NGO requests & matches', desc: 'NGOs find offers and send a pickup request, helped by a demo match score.' },
-  { icon: ShieldCheck, title: 'Donor approves pickup', desc: 'Donor reviews the request and shares the pickup code and exact address.' },
-  { icon: Users, title: 'Handover & confirmation', desc: 'NGO enters the code and actual quantity. Donor confirms completion.' },
-  { icon: Sparkles, title: 'Donation record created', desc: 'A print-friendly donation record is generated for the completed transfer.' },
-];
 
 export default function Home() {
   const { user } = useApp();
@@ -51,27 +42,13 @@ export default function Home() {
             </p>
           </div>
 
-          <div className="relative">
-            <div className="card p-5 shadow-card bg-white/90">
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-xs font-semibold uppercase tracking-wider text-forest-500">How it works</span>
-                <Badge tone="amber"><Sparkles size={11} /> 6 steps</Badge>
-              </div>
-              <ol className="space-y-2">
-                {steps.map((s, i) => (
-                  <li key={i} className="flex gap-3 items-start">
-                    <div className="shrink-0 w-7 h-7 rounded-full bg-forest-100 text-forest-700 flex items-center justify-center text-xs font-bold">
-                      {i + 1}
-                    </div>
-                    <div>
-                      <p className="text-sm font-semibold text-forest-900">{s.title}</p>
-                      <p className="text-xs text-forest-600">{s.desc}</p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          </div>
+          <figure className="relative">
+            <img
+              src="/og-image.png"
+              alt="Sajha Plate illustration of surplus food being shared with the community"
+              className="w-full rounded-3xl border border-white/70 shadow-card"
+            />
+          </figure>
         </div>
       </section>
 

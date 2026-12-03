@@ -6,21 +6,28 @@ Sajha Plate is a food donation coordination platform that helps food donors and 
 
 - **Donors** can create and manage food offers with category, quantity, servings, pickup times, location, storage details, allergens, and optional photos.
 - **NGOs** can browse offers in a list or on a map, filter and sort them, post food needs, and request pickups.
-- **Pickup coordination** supports donor approval or rejection, pickup codes, handover details, proof photos, and completion records.
-- **Administrators** can review accounts, verify or reject donors and NGOs, and view platform activity.
-- **Impact page** summarizes completed donation records.
+- **Pickup coordination** supports explicit donor approval, pickup codes, volunteer assignments, readiness and collection confirmations, a persisted status timeline, handover details, proof photos, and completion records. Recommendations and assignments never approve a pickup automatically.
+- **Volunteers** can register for admin verification, set availability, accept an open pickup task, view pickup details after assignment, and confirm collection with the donor's code.
+- **Donor recommendations** rank verified NGOs by open food needs, quantity fit, distance/area, and pickup timing; the donor still chooses whether to approve an incoming request.
+- **Administrators** can review and verify donor, NGO, and volunteer accounts; inspect offers, requests, and activity; view donation charts; and export completed records as CSV.
+- **NGO planning** uses Pandas and scikit-learn linear regression on the NGO's recorded monthly needs. It shows no fabricated sample data and is not a guarantee or automatic order; sparse history is explicitly marked low-confidence.
+- **Impact page** summarizes donor-confirmed records, keeps food quantities separated by unit, and labels serving counts as estimates.
+- **AI assistant** answers general questions in English or Hindi using optional Google Gemini. Donors can also request optional photo-based listing suggestions.
+- **Notifications** are persisted in-app updates only; the app does not send SMS or email.
 
 ## Technology
 
 - Frontend: React, TypeScript, Vite, Tailwind CSS, React Router, and Leaflet maps.
-- Backend: Python, Flask, and Flask-CORS.
+- Backend: Python, Flask, Flask-CORS, Pandas, and scikit-learn.
 - Database: SQLite. The backend creates its tables and a local administrator account at startup.
 
 ## Project layout
 
 ```text
 Backend/
-  app.py              Flask API and SQLite schema initialization
+  app.py              Flask API, SQLite migrations, and route handlers
+  services/           NGO matching and demand-estimation logic
+  tests/              Focused API workflow and migration tests
   requirements.txt    Python dependencies
   sajha_plate.db      SQLite database created when the backend runs
 project/
@@ -48,7 +55,9 @@ python -m pip install -r requirements.txt
 python app.py
 ```
 
-The API runs at `http://127.0.0.1:5000`. The health endpoint is `http://127.0.0.1:5000/api/health`.
+The API runs at `http://127.0.0.1:5000`. The health endpoint is `http://127.0.0.1:5000/api/health`. Existing SQLite data is retained as new columns and tables are added. Set `DATABASE_PATH` to choose a database file; the default is `Backend/sajha_plate.db`.
+
+The AI assistant and image suggestions are optional. To enable them locally, set `GEMINI_API_KEY` in the backend process environment before starting Flask. You can also set `GEMINI_MODEL`; it defaults to `gemini-2.5-flash`. Never commit API keys to GitHub. Uploaded images are limited to JPEG, PNG, or WebP under 5 MB.
 
 ### 2. Start the frontend
 
@@ -64,7 +73,7 @@ Open the Vite URL shown in the terminal, usually `http://localhost:5173`. By def
 
 ## Administrator account
 
-On an empty database, the backend seeds an administrator using `ADMIN_EMAIL` and `ADMIN_PASSWORD`. For local development, the code has demo fallback values; set your own values before exposing the app publicly. On Render, the Blueprint generates an administrator password; find it in the API service's Environment settings.
+On an empty database, the backend seeds an administrator using `ADMIN_EMAIL` and `ADMIN_PASSWORD`. For local development, the code has demo fallback values; set your own values before exposing the app publicly. On Render, the Blueprint generates an administrator password; find it in the API service's Environment settings. A deployment must also set `FLASK_SECRET_KEY`; Render generates one in the Blueprint.
 
 ## API overview
 
@@ -75,16 +84,26 @@ All API routes are under `/api`.
 | Health | `GET /api/health` |
 | Authentication | `POST /api/register`, `POST /api/login`, `GET /api/me`, `POST /api/logout` |
 | Food offers | `GET /api/offers`, `POST /api/offers`, `PUT /api/offers/<id>`, `PATCH /api/offers/<id>/cancel` |
-| NGO needs | `GET /api/needs`, `POST /api/needs` |
-| Pickup requests | `GET /api/requests`, `POST /api/requests`, and request actions under `/api/requests/<id>/...` |
+| Recommendations | `GET /api/offers/<id>/recommendations` (donor-owned offer or admin) |
+| NGO needs | `GET /api/needs`, `POST /api/needs`, `GET /api/needs/predictions` |
+| Pickup requests | `GET /api/requests`, `POST /api/requests`, request actions under `/api/requests/<id>/...`, and `GET /api/requests/<id>/events` |
+| Volunteers | `GET /api/volunteer/tasks`, `PATCH /api/volunteer/availability`, `PATCH /api/requests/<id>/assign-volunteer`, and `PATCH /api/requests/<id>/volunteer-pickup` |
+| Notifications | `GET /api/notifications`, `PATCH /api/notifications/read`, `DELETE /api/notifications/<id>` |
 | Donation records | `GET /api/records` |
-| Administration | `GET /api/admin/overview`, `GET /api/admin/users`, and `PATCH /api/admin/users/<id>/status` |
+| Administration | `GET /api/admin/overview`, `GET /api/admin/users`, `PATCH /api/admin/users/<id>/status`, `GET /api/admin/report.csv` |
+| AI assistant | `POST /api/chat`, `POST /api/food-assistant/analyze-photo` (both require `GEMINI_API_KEY`) |
+
+Photo and chat assistance can be inaccurate. In particular, photo assistance does not evaluate freshness, hygiene, allergens, or whether food is safe to eat. People must verify listing details and make food-safety decisions themselves. Pickup directions use the donor's saved map pin; the app does not track volunteer GPS location.
 
 ## Deploy on Render
 
 The root [render.yaml](render.yaml) defines a free Flask web service and a static frontend. Push the repository to GitHub, then create a Blueprint in Render from that repository.
 
-The free backend stores SQLite at `/tmp/sajha_plate.db`. This filesystem is temporary: database contents, including accounts and offers, may be lost when the service restarts or redeploys. The free backend may also sleep when idle, so the first request can take longer. This configuration is intended for demos, not durable production data.
+The free backend stores SQLite at `/tmp/sajha_plate.db`. This filesystem is temporary: database contents, including accounts and offers, may be lost when the service restarts or redeploys. The free backend may also sleep when idle, so the first request can take longer. This configuration is intended for demos, not durable production data. `FRONTEND_ORIGINS` controls which frontend origins may call the API; update it if you use a custom domain.
+
+To enable the AI assistant on Render, add `GEMINI_API_KEY` to the **Environment** settings of the `sajha-plate-api` service. Keep the key secret; it is only used by the backend. `GEMINI_MODEL` is optional.
+
+The deployed demo is available at [sajha-plate-site.onrender.com](https://sajha-plate-site.onrender.com). The backend health check is [sajha-plate-api.onrender.com/api/health](https://sajha-plate-api.onrender.com/api/health).
 
 ## Checks
 
@@ -99,4 +118,5 @@ From `Backend/`:
 
 ```powershell
 python -m py_compile app.py
+python -m unittest discover -s tests -v
 ```

@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import EmptyState from '@/components/EmptyState';
 
-const fmt = (n: number) => n.toLocaleString();
+const fmt = (n: number | string) => typeof n === 'number' ? n.toLocaleString() : n;
 
 export default function Impact() {
   const [records, setRecords] = useState<DonationRecord[]>([]);
@@ -37,16 +37,23 @@ export default function Impact() {
   const totals = useMemo(() => {
     const totalDonations = records.length;
     const mealsServed = records.reduce((s, r) => s + (r.servings || 0), 0);
-    const totalQuantity = Math.round(records.reduce((s, r) => s + (r.quantity || 0), 0) * 10) / 10;
+    const quantitiesByUnit = new Map<string, number>();
+    records.forEach((record) => {
+      const unit = record.unit || 'unspecified';
+      quantitiesByUnit.set(unit, (quantitiesByUnit.get(unit) || 0) + (record.quantity || 0));
+    });
+    const quantitySummary = Array.from(quantitiesByUnit.entries())
+      .map(([unit, quantity]) => `${Math.round(quantity * 10) / 10} ${unit}`)
+      .join(' · ') || '0';
     const activeNgos = new Set(records.map((r) => r.ngoId)).size;
-    return { totalDonations, mealsServed, totalQuantity, activeNgos };
+    return { totalDonations, mealsServed, quantitySummary, activeNgos };
   }, [records]);
 
   const cards = [
-    { icon: HandHeart, label: 'Completed donations', value: totals.totalDonations, tone: 'forest' as const },
-    { icon: Utensils, label: 'Estimated meals served', value: totals.mealsServed, tone: 'amber' as const },
-    { icon: Package, label: 'Surplus food rescued', value: totals.totalQuantity, suffix: ' units', tone: 'forest' as const },
-    { icon: HeartHandshake, label: 'Partner NGOs served', value: totals.activeNgos, tone: 'amber' as const },
+    { icon: HandHeart, label: 'Completed donations', value: totals.totalDonations, suffix: '', tone: 'forest' as const },
+    { icon: Utensils, label: 'Estimated servings recorded', value: totals.mealsServed, suffix: '', tone: 'amber' as const },
+    { icon: Package, label: 'Completed quantity by unit', value: totals.quantitySummary, suffix: '', tone: 'forest' as const },
+    { icon: HeartHandshake, label: 'Partner NGOs served', value: totals.activeNgos, suffix: '', tone: 'amber' as const },
   ];
 
   const storiesWithGreetingOrPhoto = useMemo(
@@ -64,8 +71,11 @@ export default function Impact() {
           Every surplus plate shared counts
         </h1>
         <p className="text-forest-600 mt-3 max-w-2xl mx-auto text-sm">
-          Live figures recorded from verified surplus food handovers coordinated between donors and partner NGOs on
+          Live figures recorded from donor-confirmed surplus food handovers coordinated between donors and partner NGOs on
           Sajha Plate.
+        </p>
+        <p className="mx-auto mt-2 max-w-2xl text-xs text-forest-500">
+          Serving counts are estimates entered during offer creation; food quantities remain separated by unit and are not converted into environmental claims.
         </p>
       </div>
 
@@ -127,7 +137,7 @@ export default function Impact() {
           <h2 className="font-serif text-xl font-semibold text-forest-900 flex items-center gap-2">
             <TrendingUp size={20} className="text-forest-600" /> Verified donation ledger
           </h2>
-          <span className="text-xs text-forest-500">Live MySQL records</span>
+          <span className="text-xs text-forest-500">Live SQLite records</span>
         </div>
 
         {loading ? (
@@ -139,7 +149,7 @@ export default function Impact() {
             message="Once a verified donor and NGO complete a food handover, the certified record appears here automatically."
             action={
               <Link to="/register" className="btn-primary">
-                Join as Donor or NGO <ArrowRight size={15} />
+                Join as Donor, NGO, or Volunteer <ArrowRight size={15} />
               </Link>
             }
           />

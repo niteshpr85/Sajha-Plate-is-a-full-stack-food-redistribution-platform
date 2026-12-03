@@ -237,6 +237,9 @@ export function statusLabel(s: RequestStatus): string {
   return {
     pending: 'Request received',
     approved: 'Approved for pickup',
+    volunteer_assigned: 'Volunteer assigned',
+    ready_for_pickup: 'Ready for pickup',
+    picked_up: 'Picked up',
     handover: 'Handover submitted',
     completed: 'Completed',
     declined: 'Declined',

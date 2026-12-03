@@ -1,9 +1,12 @@
-export type Role = 'donor' | 'ngo' | 'admin';
+export type Role = 'donor' | 'ngo' | 'volunteer' | 'admin';
 export type AccountStatus = 'pending' | 'verified' | 'rejected';
 export type OfferStatus = 'available' | 'matched' | 'closed' | 'expired' | 'cancelled';
 export type RequestStatus =
   | 'pending'
   | 'approved'
+  | 'volunteer_assigned'
+  | 'ready_for_pickup'
+  | 'picked_up'
   | 'handover'
   | 'completed'
   | 'declined'
@@ -22,6 +25,7 @@ export interface User {
   createdAt: number;
   lat: number;
   lng: number;
+  volunteerAvailable?: boolean;
 }
 
 export interface FoodOffer {
@@ -78,6 +82,14 @@ export interface PickupRequest {
   status: RequestStatus;
   message: string;
   pickupCode?: string;
+  volunteerId?: string | null;
+  assignedToMe?: boolean;
+  offerArea?: string;
+  pickupDeadline?: number;
+  offerAddress?: string;
+  offerLat?: number | null;
+  offerLng?: number | null;
+  donorPhone?: string;
   actualQty?: number;
   actualUnit?: string;
   handoverNotes?: string;

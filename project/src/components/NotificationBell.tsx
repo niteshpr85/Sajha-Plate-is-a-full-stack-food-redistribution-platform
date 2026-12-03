@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Bell, Clock, CheckCircle2, Info, AlertCircle, X } from 'lucide-react';
-import { useApp } from '@/lib/context';
+import { apiFetch, useApp } from '@/lib/context';
 import Modal from './Modal';
 import type { Notification } from '@/lib/types';
 
@@ -13,24 +13,58 @@ const fmt = (ts: number) => {
 };
 
 export default function NotificationBell() {
-  const { db, user, setDB } = useApp();
+  const { user } = useApp();
+  const userId = user?.id;
   const [open, setOpen] = useState(false);
-  const mine = useMemo<Notification[]>(
-    () => db.notifications.filter((n) => n.userId === user?.id),
-    [db.notifications, user?.id],
-  );
+  const [mine, setMine] = useState<Notification[]>([]);
+  const [requestError, setRequestError] = useState('');
+
+  useEffect(() => {
+    if (!userId) {
+      setMine([]);
+      return;
+    }
+    let active = true;
+    apiFetch('/api/notifications')
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok || !data.ok) throw new Error(data.message || 'Could not load notifications.');
+        if (active) {
+          setMine(data.notifications || []);
+          setRequestError('');
+        }
+      })
+      .catch((cause: unknown) => {
+        if (active) setRequestError(cause instanceof Error ? cause.message : 'Could not load notifications.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [userId, open]);
   const unread = mine.filter((n) => !n.read).length;
 
-  const markAllRead = () => {
-    const next = { ...db };
-    next.notifications = next.notifications.map((n) =>
-      n.userId === user?.id ? { ...n, read: true } : n,
-    );
-    setDB(next);
+  const markAllRead = async () => {
+    try {
+      const response = await apiFetch('/api/notifications/read', { method: 'PATCH' });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.message || 'Could not update notifications.');
+      setMine((current) => current.map((notification) => ({ ...notification, read: true })));
+      setRequestError('');
+    } catch (cause) {
+      setRequestError(cause instanceof Error ? cause.message : 'Could not update notifications.');
+    }
   };
 
-  const clearOne = (id: string) => {
-    setDB({ ...db, notifications: db.notifications.filter((n) => n.id !== id) });
+  const clearOne = async (id: string) => {
+    try {
+      const response = await apiFetch(`/api/notifications/${id}`, { method: 'DELETE' });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.message || 'Could not dismiss notification.');
+      setMine((current) => current.filter((notification) => notification.id !== id));
+      setRequestError('');
+    } catch (cause) {
+      setRequestError(cause instanceof Error ? cause.message : 'Could not dismiss notification.');
+    }
   };
 
   return (
@@ -47,10 +81,10 @@ export default function NotificationBell() {
           </span>
         )}
       </button>
-      <Modal open={open} onClose={() => setOpen(false)} title="Demo notifications">
+      <Modal open={open} onClose={() => setOpen(false)} title="Notifications">
         <div className="flex items-center justify-between mb-3">
           <p className="text-xs text-forest-500 flex items-center gap-1.5">
-            <Info size={13} /> Simulated in-app notifications — not real messages.
+            <Info size={13} /> In-app updates only; no SMS or email is sent.
           </p>
           {unread > 0 && (
             <button className="text-xs font-semibold text-forest-700 hover:underline" onClick={markAllRead}>
@@ -58,6 +92,7 @@ export default function NotificationBell() {
             </button>
           )}
         </div>
+        {requestError && <p role="alert" className="mb-3 text-xs text-red-600">{requestError}</p>}
         <div className="space-y-2">
           {mine.length === 0 ? (
             <div className="text-center py-10 text-forest-500">

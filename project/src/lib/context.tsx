@@ -44,6 +44,7 @@ export function mapApiUser(raw: Partial<User> & { id: string | number }): User {
     createdAt: raw.createdAt || Date.now(),
     lat: coord.lat,
     lng: coord.lng,
+    volunteerAvailable: raw.volunteerAvailable ?? true,
   };
 }
 

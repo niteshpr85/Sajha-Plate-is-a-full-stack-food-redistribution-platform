@@ -10,6 +10,7 @@ import Register from '@/pages/Register';
 import DonorDashboard from '@/pages/DonorDashboard';
 import NgoDashboard from '@/pages/NgoDashboard';
 import AdminDashboard from '@/pages/AdminDashboard';
+import VolunteerDashboard from '@/pages/VolunteerDashboard';
 import { RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 import ConfirmDialog from '@/components/ConfirmDialog';
@@ -42,6 +43,7 @@ function Shell() {
           <Route path="/donor" element={protectedRoute('/donor', <DonorDashboard />, 'donor')} />
           <Route path="/ngo" element={protectedRoute('/ngo', <NgoDashboard />, 'ngo')} />
           <Route path="/admin" element={protectedRoute('/admin', <AdminDashboard />, 'admin')} />
+          <Route path="/volunteer" element={protectedRoute('/volunteer', <VolunteerDashboard />, 'volunteer')} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

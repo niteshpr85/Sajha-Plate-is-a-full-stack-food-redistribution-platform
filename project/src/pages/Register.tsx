@@ -20,7 +20,9 @@ export default function Register() {
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
 
-  const orgLabel = role === 'donor' ? 'Restaurant / Catering / Organization' : 'NGO name';
+  const orgLabel = role === 'donor'
+    ? 'Restaurant / Catering / Organization'
+    : role === 'ngo' ? 'NGO name' : 'Organization / community group (optional)';
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -28,7 +30,7 @@ export default function Register() {
 
     const errs: Record<string, string> = {};
     if (!form.name.trim()) errs.name = 'Name is required';
-    if (!form.organization.trim()) errs.organization = orgLabel + ' is required';
+    if (role !== 'volunteer' && !form.organization.trim()) errs.organization = orgLabel + ' is required';
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.email)) errs.email = 'Enter a valid email';
     if (form.phone.trim().length < 6) errs.phone = 'Enter a valid phone number';
     if (form.password.length < 8) errs.password = 'Password must be at least 8 characters';
@@ -76,8 +78,8 @@ export default function Register() {
           </div>
           <h1 className="font-serif text-2xl font-semibold text-forest-900">Account created — pending verification</h1>
           <p className="text-forest-600 mt-2 text-sm">
-            Your registration has been saved with status <strong>Pending verification</strong>. Once an admin verifies
-            your account, you can post food offers, send pickup requests, and coordinate collections.
+            Your registration has been saved with status <strong>Pending verification</strong>. After admin approval,
+            you can use the dashboard features for your selected role.
           </p>
           <div className="flex gap-2 justify-center mt-6">
             <Link to="/login" className="btn-primary">Go to login <ArrowRight size={15} /></Link>
@@ -93,17 +95,17 @@ export default function Register() {
         <h1 className="font-serif text-2xl font-semibold text-forest-900 mb-1">Create your account</h1>
         <p className="text-sm text-forest-500 mb-5">Choose your role to get started.</p>
 
-        <div className="grid grid-cols-2 gap-2 mb-5">
-          {(['donor', 'ngo'] as Role[]).map((r) => (
+        <div className="grid grid-cols-3 gap-2 mb-5">
+          {(['donor', 'ngo', 'volunteer'] as Role[]).map((r) => (
             <button
               key={r}
               type="button"
               onClick={() => setRole(r)}
               className={`px-4 py-3 rounded-xl border text-sm font-semibold transition-all ${role === r ? 'border-forest-600 bg-forest-50 text-forest-800 ring-1 ring-forest-500' : 'border-cream-200 text-forest-600 hover:bg-cream-50'}`}
             >
-              {r === 'donor' ? 'I am a donor' : 'I am an NGO'}
+              {r === 'donor' ? 'I am a donor' : r === 'ngo' ? 'I am an NGO' : 'I volunteer'}
               <span className="block text-[10px] font-normal text-forest-500 mt-0.5">
-                {r === 'donor' ? 'Restaurant / Caterer' : 'Nonprofit / Shelter'}
+                {r === 'donor' ? 'Restaurant / Caterer' : r === 'ngo' ? 'Nonprofit / Shelter' : 'Pickup coordination'}
               </span>
             </button>
           ))}
@@ -114,7 +116,7 @@ export default function Register() {
             <input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Ramesh Tamang" />
           </Field>
           <Field icon={<Building2 size={15} />} label={orgLabel} error={errors.organization}>
-            <input className="input" value={form.organization} onChange={(e) => setForm({ ...form, organization: e.target.value })} placeholder={role === 'donor' ? 'Himalayan Kitchen' : 'Community Care Nepal'} />
+            <input className="input" value={form.organization} onChange={(e) => setForm({ ...form, organization: e.target.value })} placeholder={role === 'donor' ? 'Himalayan Kitchen' : role === 'ngo' ? 'Community Care Nepal' : 'Optional'} />
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field icon={<Mail size={15} />} label="Email" error={errors.email}>

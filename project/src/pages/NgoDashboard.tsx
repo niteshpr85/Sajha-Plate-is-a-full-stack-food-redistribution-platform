@@ -10,6 +10,7 @@ import OfferCard from '@/components/OfferCard';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import Certificate from '@/components/Certificate';
 import LiveMap from '@/components/LiveMap';
+import PickupTimeline from '@/components/PickupTimeline';
 import {
   Search,
   Map as MapIcon,
@@ -51,6 +52,12 @@ export default function NgoDashboard() {
   const [needs, setNeeds] = useState<FoodNeed[]>([]);
   const [requests, setRequests] = useState<PickupRequest[]>([]);
   const [loading, setLoading] = useState(true);
+  const [forecast, setForecast] = useState<{
+    forecastMonth: string;
+    historyAvailable: boolean;
+    notice: string;
+    predictions: { category: string; unit: string; estimatedQuantity: number; historyMonths: number; confidence: string }[];
+  } | null>(null);
 
   const [view, setView] = useState<'list' | 'map'>('map');
   const [ngoCoords, setNgoCoords] = useState<{ lat: number; lng: number }>(() =>
@@ -98,14 +105,16 @@ export default function NgoDashboard() {
     try {
       setLoading(true);
       await refreshMe();
-      const [offRes, needRes, reqRes] = await Promise.all([
+      const [offRes, needRes, reqRes, predictionRes] = await Promise.all([
         apiFetch('/api/offers'),
         apiFetch('/api/needs'),
         apiFetch('/api/requests'),
+        apiFetch('/api/needs/predictions'),
       ]);
       const offData = await offRes.json();
       const needData = await needRes.json();
       const reqData = await reqRes.json();
+      const predictionData = await predictionRes.json();
 
       if (offData.ok) {
         const mapped: FoodOffer[] = (offData.offers || []).map((o: FoodOffer) => {
@@ -120,6 +129,7 @@ export default function NgoDashboard() {
       }
       if (needData.ok) setNeeds(needData.needs || []);
       if (reqData.ok) setRequests(reqData.requests || []);
+      if (predictionData.ok) setForecast(predictionData);
     } finally {
       setLoading(false);
     }
@@ -147,10 +157,9 @@ export default function NgoDashboard() {
     );
   };
 
-  if (!user) return null;
-  const isVerified = user.status === 'verified';
+  const isVerified = user?.status === 'verified';
 
-  const myNeeds = useMemo(() => needs.filter((n) => n.ngoId === user.id), [needs, user.id]);
+  const myNeeds = useMemo(() => needs.filter((n) => n.ngoId === user?.id), [needs, user?.id]);
   const myOpenNeed = myNeeds.find((n) => n.status === 'open');
 
   const availableOffers = useMemo(() => {
@@ -176,7 +185,7 @@ export default function NgoDashboard() {
       list = [...list].sort((a, b) => a.pickupDeadline - b.pickupDeadline);
     } else if (sort === 'recent') {
       list = [...list].sort((a, b) => b.createdAt - a.createdAt);
-    } else if (myOpenNeed) {
+    } else if (myOpenNeed && user) {
       list = [...list].sort(
         (a, b) => matchScore(b, myOpenNeed, user).score - matchScore(a, myOpenNeed, user).score
       );
@@ -199,14 +208,16 @@ export default function NgoDashboard() {
         id: 'ngo_self',
         lat: ngoCoords.lat,
         lng: ngoCoords.lng,
-        title: `${user.organization} (Your NGO)`,
-        subtitle: user.area,
+        title: `${user?.organization ?? 'Your NGO'} (Your NGO)`,
+        subtitle: user?.area ?? AREAS[0].name,
         badge: 'Your reference location',
         tone: 'ngo' as const,
       },
       ...donorPins,
     ];
-  }, [availableOffers, ngoCoords, user.organization, user.area]);
+  }, [availableOffers, ngoCoords, user]);
+
+  if (!user) return null;
 
   const submitNeed = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -303,6 +314,11 @@ export default function NgoDashboard() {
   const onPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     if (!f) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(f.type) || f.size > 5 * 1024 * 1024) {
+      setHoErr('Choose a JPEG, PNG, or WebP image smaller than 5 MB.');
+      e.target.value = '';
+      return;
+    }
     const r = new FileReader();
     r.onload = () => setHandover((h) => ({ ...h, photo: r.result as string }));
     r.readAsDataURL(f);
@@ -378,6 +394,34 @@ export default function NgoDashboard() {
               </div>
             ))}
           </div>
+        </section>
+      )}
+
+      {isVerified && forecast && (
+        <section className="card p-4 mb-8">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="font-serif text-lg font-semibold text-forest-900">Need planning estimate</h2>
+              <p className="mt-1 text-xs text-forest-600">{forecast.notice}</p>
+            </div>
+            <Badge tone={forecast.historyAvailable ? 'blue' : 'amber'}>
+              {forecast.historyAvailable ? `Forecast ${forecast.forecastMonth}` : 'Building history'}
+            </Badge>
+          </div>
+          {forecast.predictions.length > 0 && (
+            <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {forecast.predictions.map((item) => (
+                <div key={`${item.category}-${item.unit}`} className="rounded-lg bg-cream-50 p-3">
+                  <p className="text-sm font-semibold text-forest-800">{item.category}</p>
+                  <p className="text-lg font-serif text-forest-900">{item.estimatedQuantity} {item.unit}</p>
+                  <p className="text-[11px] text-forest-500">{item.historyMonths} months recorded · {item.confidence} confidence</p>
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="mt-3 text-[11px] text-forest-500">
+            A history-based estimate only, not a guarantee or automatic order. Confirm quantities with your team.
+          </p>
         </section>
       )}
 
@@ -554,8 +598,10 @@ export default function NgoDashboard() {
                       tone={
                         r.status === 'pending'
                           ? 'amber'
-                          : r.status === 'approved'
+                          : ['approved', 'volunteer_assigned'].includes(r.status)
                           ? 'blue'
+                          : ['ready_for_pickup', 'picked_up'].includes(r.status)
+                          ? 'green'
                           : r.status === 'handover'
                           ? 'amber'
                           : r.status === 'completed'
@@ -567,7 +613,13 @@ export default function NgoDashboard() {
                     </Badge>
                   </div>
 
-                  {r.status === 'approved' && (
+                  {r.status === 'volunteer_assigned' && (
+                    <p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
+                      A volunteer accepted this pickup. The donor still needs to mark the food ready.
+                    </p>
+                  )}
+
+                  {['approved', 'ready_for_pickup', 'picked_up'].includes(r.status) && (
                     <div className="mt-3 p-4 rounded-xl bg-forest-50 border border-forest-200 space-y-2">
                       <p className="text-sm text-forest-800 flex items-center gap-1.5">
                         <KeyRound size={14} /> Pickup verification code:{' '}
@@ -583,6 +635,11 @@ export default function NgoDashboard() {
                           <strong>Donor phone:</strong> {offer.donorPhone}
                         </p>
                       )}
+                      {r.status === 'picked_up' && (
+                        <p className="text-xs font-medium text-forest-700">
+                          Volunteer collection is confirmed. Submit the quantity and handover details.
+                        </p>
+                      )}
                       <div className="flex flex-wrap gap-2 pt-2">
                         {offer && (
                           <a
@@ -594,21 +651,23 @@ export default function NgoDashboard() {
                             <ExternalLink size={13} /> Open Directions in Maps
                           </a>
                         )}
-                        <button
-                          onClick={() => {
-                            setHandoverReq(r);
-                            setHandover((h) => ({
-                              ...h,
-                              unit: offer?.unit || 'kg',
-                              qty: offer?.quantity || 1,
-                              code: '',
-                            }));
-                            setHoErr('');
-                          }}
-                          className="btn-primary text-xs flex items-center gap-1"
-                        >
-                          <Camera size={13} /> Confirm Collection, Upload Photo & Send Greeting
-                        </button>
+                        {(!r.volunteerId || r.status === 'picked_up') && (
+                          <button
+                            onClick={() => {
+                              setHandoverReq(r);
+                              setHandover((h) => ({
+                                ...h,
+                                unit: offer?.unit || 'kg',
+                                qty: offer?.quantity || 1,
+                                code: '',
+                              }));
+                              setHoErr('');
+                            }}
+                            className="btn-primary text-xs flex items-center gap-1"
+                          >
+                            <Camera size={13} /> Submit handover details
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}
@@ -632,7 +691,7 @@ export default function NgoDashboard() {
                     </div>
                   )}
 
-                  {(r.status === 'pending' || r.status === 'approved') && (
+                  {(r.status === 'pending' || r.status === 'approved' || r.status === 'volunteer_assigned') && (
                     <button
                       onClick={() =>
                         setConfirm({
@@ -645,6 +704,7 @@ export default function NgoDashboard() {
                       <Ban size={13} /> Cancel request
                     </button>
                   )}
+                  <PickupTimeline requestId={r.id} />
                 </div>
               );
             })}
@@ -892,7 +952,7 @@ export default function NgoDashboard() {
             <label className="label">Upload collection / distribution photo</label>
             <label className="input cursor-pointer flex items-center gap-2 text-forest-600 hover:bg-cream-50">
               <Camera size={16} /> {handover.photo ? 'Change uploaded photo' : 'Choose photo from device'}
-              <input type="file" accept="image/*" className="hidden" onChange={onPhoto} />
+              <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={onPhoto} />
             </label>
             {handover.photo && (
               <img
@@ -944,6 +1004,9 @@ function labelReq(s: PickupRequest['status']) {
   return {
     pending: 'Request sent',
     approved: 'Approved for pickup',
+    volunteer_assigned: 'Volunteer assigned',
+    ready_for_pickup: 'Ready for pickup',
+    picked_up: 'Picked up',
     handover: 'Collection submitted',
     completed: 'Completed',
     declined: 'Declined',

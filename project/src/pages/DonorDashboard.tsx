@@ -8,6 +8,7 @@ import EmptyState from '@/components/EmptyState';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import Certificate from '@/components/Certificate';
 import LiveMap from '@/components/LiveMap';
+import PickupTimeline from '@/components/PickupTimeline';
 import {
   Plus,
   Pencil,
@@ -25,7 +26,18 @@ import {
   Heart,
   Navigation,
   Utensils,
+  Sparkles,
 } from 'lucide-react';
+
+interface NGORecommendation {
+  ngoId: string;
+  ngoName: string;
+  organization: string;
+  area: string;
+  score: number;
+  distanceKm: number | null;
+  reasons: string[];
+}
 
 const FMT = (ts: number) =>
   new Date(ts).toLocaleString(undefined, {
@@ -94,6 +106,13 @@ export default function DonorDashboard() {
   const [err, setErr] = useState('');
   const [saving, setSaving] = useState(false);
   const [locating, setLocating] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const [recommendationOffer, setRecommendationOffer] = useState<FoodOffer | null>(null);
+  const [recommendations, setRecommendations] = useState<NGORecommendation[]>([]);
+  const [recommendationsLoading, setRecommendationsLoading] = useState(false);
+  const [recommendationsError, setRecommendationsError] = useState('');
+  const [photoAssistantLoading, setPhotoAssistantLoading] = useState(false);
+  const [photoAssistantText, setPhotoAssistantText] = useState('');
 
   const loadDonorData = async () => {
     try {
@@ -228,7 +247,10 @@ export default function DonorDashboard() {
       setSaving(true);
       const res = await apiFetch(editing ? `/api/offers/${editing.id}` : '/api/offers', {
         method: editing ? 'PUT' : 'POST',
-        body: JSON.stringify(form),
+        body: JSON.stringify({
+          ...form,
+          photo: form.photo?.startsWith('data:image/') ? form.photo : undefined,
+        }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
@@ -247,9 +269,65 @@ export default function DonorDashboard() {
   const onPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      setErr('Choose a JPEG, PNG, or WebP image smaller than 5 MB.');
+      e.target.value = '';
+      return;
+    }
     const reader = new FileReader();
-    reader.onload = () => setForm((f) => ({ ...f, photo: reader.result as string }));
+    reader.onload = () => {
+      setForm((f) => ({ ...f, photo: reader.result as string }));
+      setPhotoAssistantText('');
+    };
     reader.readAsDataURL(file);
+  };
+
+  const getRecommendations = async (offer: FoodOffer) => {
+    setRecommendationOffer(offer);
+    setRecommendations([]);
+    setRecommendationsError('');
+    setRecommendationsLoading(true);
+    try {
+      const response = await apiFetch(`/api/offers/${offer.id}/recommendations`);
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.message || 'Could not load NGO recommendations.');
+      setRecommendations(data.recommendations || []);
+    } catch (cause) {
+      setRecommendationsError(cause instanceof Error ? cause.message : 'Could not load NGO recommendations.');
+    } finally {
+      setRecommendationsLoading(false);
+    }
+  };
+
+  const requestPhotoSuggestions = async () => {
+    if (!form.photo) return;
+    setPhotoAssistantLoading(true);
+    setPhotoAssistantText('');
+    try {
+      const response = await apiFetch('/api/food-assistant/analyze-photo', {
+        method: 'POST',
+        body: JSON.stringify({ photo: form.photo }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.message || 'Photo suggestions could not be generated.');
+      setPhotoAssistantText(`${data.suggestion}\n\n${data.notice}`);
+    } catch (cause) {
+      setErr(cause instanceof Error ? cause.message : 'Photo suggestions could not be generated.');
+    } finally {
+      setPhotoAssistantLoading(false);
+    }
+  };
+
+  const markReady = async (requestId: string) => {
+    setActionError('');
+    try {
+      const response = await apiFetch(`/api/requests/${requestId}/ready`, { method: 'PATCH' });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.message || 'Could not mark food ready.');
+      await loadDonorData();
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'Could not mark food ready.');
+    }
   };
 
   const doConfirm = async () => {
@@ -260,21 +338,26 @@ export default function DonorDashboard() {
     if (confirm.type === 'decline') endpoint = `/api/requests/${confirm.id}/decline`;
     if (confirm.type === 'complete') endpoint = `/api/requests/${confirm.id}/complete`;
 
-    const res = await apiFetch(endpoint, { method: 'PATCH' });
-    const data = await res.json();
-    setConfirm(null);
-    await loadDonorData();
+    try {
+      const res = await apiFetch(endpoint, { method: 'PATCH' });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.message || 'That action could not be completed.');
+      setConfirm(null);
+      await loadDonorData();
 
-    if (confirm.type === 'complete' && res.ok && data.ok) {
-      const targetReq = requests.find((r) => r.id === confirm.id);
-      if (targetReq) {
-        setCompletedReq({
-          ...targetReq,
-          status: 'completed',
-          recordId: data.recordId,
-          completedAt: Date.now(),
-        });
+      if (confirm.type === 'complete') {
+        const targetReq = requests.find((r) => r.id === confirm.id);
+        if (targetReq) {
+          setCompletedReq({
+            ...targetReq,
+            status: 'completed',
+            recordId: data.recordId,
+            completedAt: Date.now(),
+          });
+        }
       }
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'That action could not be completed.');
     }
   };
 
@@ -427,10 +510,15 @@ export default function DonorDashboard() {
                         {reqs.length} pickup request{reqs.length > 1 ? 's' : ''} received
                       </p>
                     )}
-                    <div className="flex gap-2 mt-3 pt-3 border-t border-cream-200">
+                    <div className="flex flex-wrap gap-2 mt-3 pt-3 border-t border-cream-200">
                       <button onClick={() => openEdit(o)} className="btn-ghost text-xs flex-1">
                         <Pencil size={13} /> Edit
                       </button>
+                      {(status === 'available' || status === 'matched') && (
+                        <button onClick={() => getRecommendations(o)} className="btn-secondary text-xs flex-1">
+                          <Sparkles size={13} /> Find NGOs
+                        </button>
+                      )}
                       {(status === 'available' || status === 'matched') && (
                         <button
                           onClick={() =>
@@ -452,6 +540,7 @@ export default function DonorDashboard() {
 
       <section>
         <h2 className="font-serif text-lg font-semibold text-forest-900 mb-3">NGO pickup requests</h2>
+        {actionError && <p role="alert" className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{actionError}</p>}
         {requests.length === 0 ? (
           <EmptyState
             icon={<Users size={26} />}
@@ -485,6 +574,12 @@ export default function DonorDashboard() {
                           ? 'amber'
                           : r.status === 'approved'
                           ? 'blue'
+                          : r.status === 'volunteer_assigned'
+                          ? 'blue'
+                          : r.status === 'ready_for_pickup'
+                          ? 'green'
+                          : r.status === 'picked_up'
+                          ? 'amber'
                           : r.status === 'handover'
                           ? 'amber'
                           : r.status === 'completed'
@@ -521,15 +616,24 @@ export default function DonorDashboard() {
                     </div>
                   )}
 
-                  {r.status === 'approved' && (
+                  {['approved', 'volunteer_assigned', 'ready_for_pickup', 'picked_up'].includes(r.status) && (
                     <div className="mt-3 p-3 rounded-lg bg-forest-50 border border-forest-200 text-sm">
                       <p className="flex items-center gap-1.5 text-forest-800">
                         <KeyRound size={14} /> Pickup verification code:{' '}
                         <span className="font-mono font-bold tracking-wider">{r.pickupCode}</span>
                       </p>
                       <p className="text-xs text-forest-500 mt-1">
-                        {r.ngoOrg} can now view your exact address and map route. Ask them to enter this code upon collection.
+                        {r.ngoOrg} can view your pickup details. Share this code with the assigned collector.
                       </p>
+                      {r.status === 'approved' || r.status === 'volunteer_assigned' ? (
+                        <button onClick={() => markReady(r.id)} className="btn-primary text-xs mt-3">
+                          <Check size={13} /> Mark food ready for pickup
+                        </button>
+                      ) : r.status === 'ready_for_pickup' ? (
+                        <p className="mt-2 text-xs font-medium text-forest-700">Food is marked ready; waiting for collection confirmation.</p>
+                      ) : (
+                        <p className="mt-2 text-xs font-medium text-forest-700">Collection confirmed; waiting for the NGO's handover details.</p>
+                      )}
                     </div>
                   )}
 
@@ -582,6 +686,7 @@ export default function DonorDashboard() {
                       </button>
                     </div>
                   )}
+                  <PickupTimeline requestId={r.id} />
                 </div>
               );
             })}
@@ -755,10 +860,30 @@ export default function DonorDashboard() {
               <label className="label">Food photo (optional)</label>
               <label className="input cursor-pointer flex items-center gap-2 text-forest-500 hover:bg-cream-50">
                 <Camera size={16} /> {form.photo ? 'Change photo' : 'Upload food photo'}
-                <input type="file" accept="image/*" className="hidden" onChange={onPhoto} />
+                <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={onPhoto} />
               </label>
               {form.photo && (
                 <img src={form.photo} alt="" className="mt-2 h-20 rounded border border-cream-200 object-cover" />
+              )}
+              {form.photo && (
+                <div className="mt-2">
+                  <button
+                    type="button"
+                    disabled={photoAssistantLoading}
+                    onClick={requestPhotoSuggestions}
+                    className="btn-secondary text-xs"
+                  >
+                    <Sparkles size={13} /> {photoAssistantLoading ? 'Getting suggestions...' : 'Suggest listing details'}
+                  </button>
+                  <p className="mt-1 text-[11px] text-forest-500">
+                    Optional Gemini suggestions may be wrong and never assess food safety or freshness.
+                  </p>
+                  {photoAssistantText && (
+                    <p className="mt-2 whitespace-pre-line rounded-lg bg-forest-50 p-2 text-xs text-forest-700">
+                      {photoAssistantText}
+                    </p>
+                  )}
+                </div>
               )}
             </div>
           </div>
@@ -777,6 +902,37 @@ export default function DonorDashboard() {
         onConfirm={doConfirm}
         onCancel={() => setConfirm(null)}
       />
+
+      <Modal
+        open={!!recommendationOffer}
+        onClose={() => setRecommendationOffer(null)}
+        title={`NGO suggestions${recommendationOffer ? ` for ${recommendationOffer.title}` : ''}`}
+      >
+        <p className="mb-3 text-xs text-forest-600">
+          Suggestions are ranked by food needs, quantity, distance, and pickup timing. You still review and approve every request.
+        </p>
+        {recommendationsLoading && <p className="text-sm text-forest-600">Finding suitable verified NGOs...</p>}
+        {recommendationsError && <p role="alert" className="text-sm text-red-600">{recommendationsError}</p>}
+        {!recommendationsLoading && !recommendationsError && recommendations.length === 0 && (
+          <p className="text-sm text-forest-600">No verified NGOs are available for this offer yet.</p>
+        )}
+        <div className="space-y-2">
+          {recommendations.map((recommendation) => (
+            <div key={recommendation.ngoId} className="rounded-lg border border-cream-200 p-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="font-semibold text-forest-900">{recommendation.organization}</p>
+                  <p className="text-xs text-forest-500">{recommendation.ngoName} · {recommendation.area}</p>
+                </div>
+                <Badge tone="green">{recommendation.score}% match</Badge>
+              </div>
+              <ul className="mt-2 list-disc pl-4 text-xs text-forest-600">
+                {recommendation.reasons.map((reason) => <li key={reason}>{reason}</li>)}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </Modal>
 
       {completedReq && myOffers.find((o) => o.id === completedReq.offerId) && (
         <Certificate
@@ -815,6 +971,9 @@ function labelReq(s: PickupRequest['status']) {
   return {
     pending: 'Request received',
     approved: 'Approved for pickup',
+    volunteer_assigned: 'Volunteer assigned',
+    ready_for_pickup: 'Ready for pickup',
+    picked_up: 'Picked up',
     handover: 'Collection submitted',
     completed: 'Completed',
     declined: 'Declined',
