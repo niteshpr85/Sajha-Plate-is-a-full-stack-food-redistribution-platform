@@ -9,12 +9,13 @@ import Login from '@/pages/Login';
 import Register from '@/pages/Register';
 import DonorDashboard from '@/pages/DonorDashboard';
 import NgoDashboard from '@/pages/NgoDashboard';
-import AdminDashboard from '@/pages/AdminDashboard';
 import VolunteerDashboard from '@/pages/VolunteerDashboard';
 import { RotateCcw } from 'lucide-react';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import ChatWidget from '@/components/ChatWidget';
+
+const AdminDashboard = lazy(() => import('@/pages/AdminDashboard'));
 
 function Shell() {
   const { user, reset } = useApp();
@@ -42,7 +43,16 @@ function Shell() {
           <Route path="/register" element={<Register />} />
           <Route path="/donor" element={protectedRoute('/donor', <DonorDashboard />, 'donor')} />
           <Route path="/ngo" element={protectedRoute('/ngo', <NgoDashboard />, 'ngo')} />
-          <Route path="/admin" element={protectedRoute('/admin', <AdminDashboard />, 'admin')} />
+          <Route
+            path="/admin"
+            element={protectedRoute(
+              '/admin',
+              <Suspense fallback={<div className="mx-auto max-w-7xl px-6 py-10"><div className="h-8 w-64 animate-pulse rounded-lg bg-cream-200" /><div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">{[1, 2, 3, 4].map((item) => <div key={item} className="h-32 animate-pulse rounded-2xl bg-white" />)}</div></div>}>
+                <AdminDashboard />
+              </Suspense>,
+              'admin'
+            )}
+          />
           <Route path="/volunteer" element={protectedRoute('/volunteer', <VolunteerDashboard />, 'volunteer')} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

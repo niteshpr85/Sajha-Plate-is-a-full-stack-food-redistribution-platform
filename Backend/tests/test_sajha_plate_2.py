@@ -2,6 +2,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -106,7 +107,7 @@ class SajhaPlateWorkflowTests(unittest.TestCase):
 
         recommendations = donor.get(f"/api/offers/{offer['id']}/recommendations").get_json()
         self.assertTrue(recommendations["recommendations"])
-        self.assertEqual(recommendations["recommendations"][0]["ngoId"], ngo_user["id"])
+        self.assertIn(str(ngo_user["id"]), {row["ngoId"] for row in recommendations["recommendations"]})
 
         request_response = ngo.post(
             "/api/requests",
@@ -188,6 +189,213 @@ class SajhaPlateWorkflowTests(unittest.TestCase):
         self.assertEqual(report.status_code, 200)
         self.assertIn(b"record_id,completed_at", report.data)
         self.assertEqual(volunteer_user["role"], "volunteer")
+
+
+class DonationMatchingWorkflowTests(unittest.TestCase):
+    def setUp(self):
+        self.admin = backend.app.test_client()
+        login = self.admin.post(
+            "/api/login",
+            json={"email": "admin@sajha-test.invalid", "password": "test-admin-password"},
+        )
+        self.assertEqual(login.status_code, 200, login.get_json())
+
+    def unique_email(self, prefix):
+        return f"{prefix}-{uuid.uuid4().hex}@sajha-test.invalid"
+
+    def register(self, role, email):
+        client = backend.app.test_client()
+        registration = client.post(
+            "/api/register",
+            json={
+                "role": role,
+                "name": f"Matching {role}",
+                "organization": f"Matching {role} organization",
+                "email": email,
+                "phone": "+91-9000000000",
+                "area": "Gomti Nagar",
+                "password": "test-password-123",
+            },
+        )
+        self.assertEqual(registration.status_code, 201, registration.get_json())
+        users = self.admin.get("/api/admin/overview").get_json()["users"]
+        user = next(row for row in users if row["email"] == email)
+        verification = self.admin.patch(
+            f"/api/admin/users/{user['id']}/status",
+            json={"status": "verified", "note": "Test matching account"},
+        )
+        self.assertEqual(verification.status_code, 200, verification.get_json())
+        login = client.post(
+            "/api/login",
+            json={"email": email, "password": "test-password-123"},
+        )
+        self.assertEqual(login.status_code, 200, login.get_json())
+        return client, user
+
+    def register_unverified_ngo(self):
+        email = self.unique_email("pending-ngo")
+        client = backend.app.test_client()
+        response = client.post(
+            "/api/register",
+            json={
+                "role": "ngo",
+                "name": "Unverified matching NGO",
+                "organization": "Unverified organization",
+                "email": email,
+                "phone": "+91-9000000000",
+                "area": "Gomti Nagar",
+                "password": "test-password-123",
+            },
+        )
+        self.assertEqual(response.status_code, 201, response.get_json())
+        users = self.admin.get("/api/admin/overview").get_json()["users"]
+        return client, next(user for user in users if user["email"] == email)
+
+    def create_offer(self, donor, title):
+        response = donor.post(
+            "/api/offers",
+            json={
+                "title": title,
+                "category": "Cooked meal",
+                "quantity": 8,
+                "unit": "kg",
+                "servings": 40,
+                "readyAt": millis_after(0),
+                "pickupDeadline": millis_after(6),
+                "area": "Gomti Nagar",
+                "address": "Private pickup address",
+                "lat": 26.85,
+                "lng": 81.0,
+            },
+        )
+        self.assertEqual(response.status_code, 201, response.get_json())
+        return response.get_json()["offerId"]
+
+    def set_user_coordinates(self, user_id, lat, lng):
+        with sqlite3.connect(DATABASE) as connection:
+            connection.execute("UPDATE users SET lat = ?, lng = ? WHERE id = ?", (lat, lng, user_id))
+
+    def create_servings_need(self, ngo, needed_by):
+        response = ngo.post(
+            "/api/needs",
+            json={
+                "category": "Cooked meal",
+                "minQty": 30,
+                "maxQty": 50,
+                "unit": "servings",
+                "neededBy": needed_by,
+                "area": "Gomti Nagar",
+                "notes": "Recorded serving requirement",
+            },
+        )
+        self.assertEqual(response.status_code, 201, response.get_json())
+
+    def test_scored_recommendations_exclude_unverified_and_protect_offer_data(self):
+        donor, donor_user = self.register(
+            "donor", self.unique_email("matching-donor")
+        )
+        near_ngo, near_user = self.register(
+            "ngo", self.unique_email("near-ngo")
+        )
+        far_ngo, far_user = self.register(
+            "ngo", self.unique_email("far-ngo")
+        )
+        pending_ngo, pending_user = self.register_unverified_ngo()
+        offer_id = self.create_offer(donor, "Matching meal trays")
+        load_offer_id = self.create_offer(donor, "Another active meal pickup")
+        self.set_user_coordinates(near_user["id"], 26.85, 81.0)
+        self.set_user_coordinates(far_user["id"], 28.6, 77.2)
+        self.set_user_coordinates(pending_user["id"], 26.85, 81.0)
+        self.create_servings_need(near_ngo, millis_after(8))
+        self.create_servings_need(far_ngo, millis_after(8))
+        request = far_ngo.post(
+            "/api/requests",
+            json={"offerId": load_offer_id, "message": "Existing active pickup"},
+        )
+        self.assertEqual(request.status_code, 201, request.get_json())
+
+        response = donor.get(f"/api/matching/offers/{offer_id}")
+        self.assertEqual(response.status_code, 200, response.get_json())
+        payload = response.get_json()
+        recommendations = payload["recommendations"]
+        by_ngo_id = {item["ngoId"]: item for item in recommendations}
+        near_id = str(near_user["id"])
+        far_id = str(far_user["id"])
+        pending_id = str(pending_user["id"])
+        self.assertTrue({near_id, far_id}.issubset(by_ngo_id))
+        self.assertNotIn(pending_id, by_ngo_id)
+        self.assertGreater(by_ngo_id[near_id]["score"], by_ngo_id[far_id]["score"])
+        self.assertEqual(by_ngo_id[near_id]["requiredServings"], 30)
+        self.assertEqual(by_ngo_id[near_id]["availableServings"], 40)
+        self.assertEqual(by_ngo_id[far_id]["activePickupCount"], 1)
+        self.assertEqual(payload["weights"]["distance"], 0.30)
+        self.assertEqual(payload["offer"]["title"], "Matching meal trays")
+
+        self.assertEqual(backend.app.test_client().get(f"/api/matching/offers/{offer_id}").status_code, 401)
+        self.assertEqual(far_ngo.get(f"/api/matching/offers/{offer_id}").status_code, 403)
+        other_donor, _ = self.register("donor", self.unique_email("other-donor"))
+        self.assertEqual(other_donor.get(f"/api/matching/offers/{offer_id}").status_code, 404)
+
+        pending_invite = donor.post(
+            f"/api/matching/offers/{offer_id}/invitations",
+            json={"ngoId": pending_user["id"]},
+        )
+        self.assertEqual(pending_invite.status_code, 404)
+        self.assertEqual(donor_user["role"], "donor")
+
+    def test_ngo_acceptance_creates_pending_request_without_approving_it(self):
+        donor, _ = self.register("donor", self.unique_email("invite-donor"))
+        ngo, ngo_user = self.register("ngo", self.unique_email("invite-ngo"))
+        offer_id = self.create_offer(donor, "Invited donation")
+        self.set_user_coordinates(ngo_user["id"], 26.85, 81.0)
+        self.create_servings_need(ngo, millis_after(8))
+
+        invitation = donor.post(
+            f"/api/matching/offers/{offer_id}/invitations",
+            json={"ngoId": ngo_user["id"]},
+        )
+        self.assertEqual(invitation.status_code, 201, invitation.get_json())
+        invitation_id = invitation.get_json()["invitationId"]
+        listed = ngo.get("/api/matching/invitations").get_json()["invitations"]
+        self.assertEqual(listed[0]["status"], "pending")
+        self.assertEqual(
+            donor.post(
+                f"/api/matching/offers/{offer_id}/invitations",
+                json={"ngoId": ngo_user["id"]},
+            ).status_code,
+            409,
+        )
+
+        accepted = ngo.patch(
+            f"/api/matching/invitations/{invitation_id}",
+            json={"action": "accept"},
+        )
+        self.assertEqual(accepted.status_code, 200, accepted.get_json())
+        donor_requests = donor.get("/api/requests").get_json()["requests"]
+        request_row = next(row for row in donor_requests if row["offerId"] == offer_id)
+        self.assertEqual(request_row["status"], "pending")
+
+        wrong_actor = donor.patch(
+            f"/api/matching/invitations/{invitation_id}",
+            json={"action": "decline"},
+        )
+        self.assertEqual(wrong_actor.status_code, 403)
+
+        declined_offer_id = self.create_offer(donor, "Declined invitation donation")
+        declined_invitation = donor.post(
+            f"/api/matching/offers/{declined_offer_id}/invitations",
+            json={"ngoId": ngo_user["id"]},
+        )
+        self.assertEqual(declined_invitation.status_code, 201, declined_invitation.get_json())
+        declined = ngo.patch(
+            f"/api/matching/invitations/{declined_invitation.get_json()['invitationId']}",
+            json={"action": "decline"},
+        )
+        self.assertEqual(declined.status_code, 200, declined.get_json())
+        self.assertFalse(any(
+            row["offerId"] == declined_offer_id
+            for row in donor.get("/api/requests").get_json()["requests"]
+        ))
 
 
 class LegacySchemaMigrationTests(unittest.TestCase):

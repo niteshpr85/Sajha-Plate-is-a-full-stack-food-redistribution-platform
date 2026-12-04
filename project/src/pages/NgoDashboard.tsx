@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch, useApp } from '@/lib/context';
 import { AREAS, CATEGORIES, UNITS, coordForArea, distanceKm, offerStatusFor } from '@/lib/store';
 import { matchScore } from '@/lib/service';
@@ -11,6 +11,8 @@ import ConfirmDialog from '@/components/ConfirmDialog';
 import Certificate from '@/components/Certificate';
 import LiveMap from '@/components/LiveMap';
 import PickupTimeline from '@/components/PickupTimeline';
+import DashboardLayout from '@/components/DashboardLayout';
+import DashboardStat from '@/components/DashboardStat';
 import {
   Search,
   Map as MapIcon,
@@ -30,7 +32,28 @@ import {
   ExternalLink,
   Heart,
   MapPin,
+  Package,
+  ClipboardList,
+  Utensils,
+  Clock3,
 } from 'lucide-react';
+
+interface PickupInvitation {
+  id: string;
+  offerId: string;
+  offerTitle: string;
+  category: string;
+  quantity: number | null;
+  unit: string;
+  servings: number | null;
+  area: string;
+  pickupDeadline: number | null;
+  donorName: string;
+  donorOrganization: string;
+  status: 'pending' | 'accepted' | 'declined' | 'cancelled' | 'expired';
+  message: string;
+  createdAt: number | null;
+}
 
 const FMT = (ts: number) =>
   new Date(ts).toLocaleString(undefined, {
@@ -51,7 +74,12 @@ export default function NgoDashboard() {
   const [offers, setOffers] = useState<FoodOffer[]>([]);
   const [needs, setNeeds] = useState<FoodNeed[]>([]);
   const [requests, setRequests] = useState<PickupRequest[]>([]);
+  const [invitations, setInvitations] = useState<PickupInvitation[]>([]);
   const [loading, setLoading] = useState(true);
+  const [toast, setToast] = useState('');
+  const dismissToast = useCallback(() => setToast(''), []);
+  const [invitationError, setInvitationError] = useState('');
+  const [respondingInvitationId, setRespondingInvitationId] = useState<string | null>(null);
   const [forecast, setForecast] = useState<{
     forecastMonth: string;
     historyAvailable: boolean;
@@ -101,20 +129,22 @@ export default function NgoDashboard() {
   });
   const [hoErr, setHoErr] = useState('');
 
-  const loadNgoData = async () => {
+  const loadNgoData = useCallback(async () => {
     try {
       setLoading(true);
       await refreshMe();
-      const [offRes, needRes, reqRes, predictionRes] = await Promise.all([
+      const [offRes, needRes, reqRes, predictionRes, invitationRes] = await Promise.all([
         apiFetch('/api/offers'),
         apiFetch('/api/needs'),
         apiFetch('/api/requests'),
         apiFetch('/api/needs/predictions'),
+        apiFetch('/api/matching/invitations'),
       ]);
       const offData = await offRes.json();
       const needData = await needRes.json();
       const reqData = await reqRes.json();
       const predictionData = await predictionRes.json();
+      const invitationData = await invitationRes.json();
 
       if (offData.ok) {
         const mapped: FoodOffer[] = (offData.offers || []).map((o: FoodOffer) => {
@@ -130,17 +160,18 @@ export default function NgoDashboard() {
       if (needData.ok) setNeeds(needData.needs || []);
       if (reqData.ok) setRequests(reqData.requests || []);
       if (predictionData.ok) setForecast(predictionData);
+      if (invitationData.ok) setInvitations(invitationData.invitations || []);
     } finally {
       setLoading(false);
     }
-  };
+  }, [refreshMe]);
 
   useEffect(() => {
-    if (user) {
+    if (user?.id) {
       setNgoCoords(coordForArea(user.area));
       loadNgoData();
     }
-  }, [user?.id]);
+  }, [user?.id, user?.role, user?.area, loadNgoData]);
 
   const detectMyLocation = () => {
     if (!navigator.geolocation) return;
@@ -193,6 +224,43 @@ export default function NgoDashboard() {
     return list;
   }, [offers, q, cat, area, sort, ngoCoords, myOpenNeed, user]);
 
+  const openOffers = useMemo(
+    () => offers.filter((offer) => ['available', 'matched'].includes(offerStatusFor(offer))),
+    [offers]
+  );
+  const nearbyOffers = useMemo(
+    () => openOffers.filter((offer) => distanceKm(ngoCoords, offer) <= 10),
+    [openOffers, ngoCoords]
+  );
+  const recommendedOffers = useMemo(
+    () => [...openOffers].sort((a, b) => {
+      if (!myOpenNeed || !user) return distanceKm(ngoCoords, a) - distanceKm(ngoCoords, b);
+      return matchScore(b, myOpenNeed, user).score - matchScore(a, myOpenNeed, user).score;
+    }).slice(0, 5),
+    [openOffers, myOpenNeed, user, ngoCoords]
+  );
+  const activeRequests = useMemo(
+    () => requests.filter((request) => !['completed', 'declined', 'cancelled'].includes(request.status)),
+    [requests]
+  );
+  const pendingInvitations = useMemo(
+    () => invitations.filter((invitation) => invitation.status === 'pending'),
+    [invitations]
+  );
+  const completedRequests = useMemo(
+    () => requests.filter((request) => request.status === 'completed'),
+    [requests]
+  );
+  const categoryTotals = useMemo(() => {
+    const counts = new Map<string, number>();
+    openOffers.forEach((offer) => counts.set(offer.category, (counts.get(offer.category) || 0) + 1));
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+  }, [openOffers]);
+  const recentActivity = useMemo(
+    () => [...requests].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 5),
+    [requests]
+  );
+
   const mapPins = useMemo(() => {
     const donorPins = availableOffers.map((o) => ({
       id: o.id,
@@ -241,6 +309,7 @@ export default function NgoDashboard() {
     }
     setShowNeedForm(false);
     await loadNgoData();
+    setToast('Food requirement published.');
   };
 
   const submitRequest = async () => {
@@ -267,8 +336,28 @@ export default function NgoDashboard() {
       setSelectedOffer(null);
       setRequestMsg('');
       await loadNgoData();
+      setToast('Pickup request sent to the donor.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const respondToInvitation = async (invitation: PickupInvitation, action: 'accept' | 'decline') => {
+    setInvitationError('');
+    setRespondingInvitationId(invitation.id);
+    try {
+      const response = await apiFetch(`/api/matching/invitations/${invitation.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ action }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.message || 'Could not respond to pickup invitation.');
+      await loadNgoData();
+      setToast(data.message || (action === 'accept' ? 'Invitation accepted.' : 'Invitation declined.'));
+    } catch (cause) {
+      setInvitationError(cause instanceof Error ? cause.message : 'Could not respond to pickup invitation.');
+    } finally {
+      setRespondingInvitationId(null);
     }
   };
 
@@ -306,6 +395,7 @@ export default function NgoDashboard() {
         photo: undefined,
       });
       await loadNgoData();
+      setToast('Pickup handover details submitted.');
     } finally {
       setSubmitting(false);
     }
@@ -329,33 +419,33 @@ export default function NgoDashboard() {
     await apiFetch(`/api/requests/${confirm.id}/cancel`, { method: 'PATCH' });
     setConfirm(null);
     await loadNgoData();
+    setToast('Pickup request cancelled.');
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-4 py-8">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-        <div>
-          <h1 className="font-serif text-2xl font-semibold text-forest-900">NGO dashboard</h1>
-          <p className="text-sm text-forest-500">
-            Welcome, {user.name} ({user.organization}) — locate nearby surplus food on the live map and coordinate pickups.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={isVerified ? 'green' : 'amber'}>
-            <ShieldCheck size={12} /> {isVerified ? 'Verified NGO' : 'Pending verification'}
-          </Badge>
-          <button
-            onClick={detectMyLocation}
-            disabled={locating}
-            className="btn-secondary text-sm flex items-center gap-1.5"
-          >
-            <Navigation size={14} /> {locating ? 'Locating...' : 'Use my GPS'}
-          </button>
-          <button onClick={() => setShowNeedForm(true)} disabled={!isVerified} className="btn-accent">
-            <Plus size={16} /> Post a food need
-          </button>
-        </div>
-      </div>
+    <DashboardLayout
+      title="Food sourcing dashboard"
+      subtitle="Find nearby surplus food, manage your requirements, and coordinate pickups."
+      roleLabel="NGO"
+      status={<Badge tone={isVerified ? 'green' : 'amber'}><ShieldCheck size={12} /> {isVerified ? 'Verified NGO' : 'Pending verification'}</Badge>}
+      actions={
+        <>
+          <button onClick={detectMyLocation} disabled={locating} className="btn-secondary text-sm"><Navigation size={14} /> {locating ? 'Locating...' : 'Use my GPS'}</button>
+          <button onClick={() => document.getElementById('ngo-offers')?.scrollIntoView({ behavior: 'smooth' })} className="btn-primary text-sm"><Search size={15} /> Browse food</button>
+          <button onClick={() => setShowNeedForm(true)} disabled={!isVerified} className="btn-accent text-sm"><Plus size={16} /> Post a food need</button>
+        </>
+      }
+      navItems={[
+        { label: 'Overview', href: '#ngo-overview' },
+        { label: 'Pickup invitations', href: '#ngo-invitations' },
+        { label: 'Food requirements', href: '#ngo-needs' },
+        { label: 'Browse food', href: '#ngo-offers' },
+        { label: 'Pickup requests', href: '#ngo-requests' },
+        { label: 'Recent activity', href: '#ngo-activity' },
+      ]}
+      toast={toast}
+      onToastDismiss={dismissToast}
+    >
 
       {!isVerified && (
         <div className="card p-4 mb-6 bg-amber-400/10 border-amber-400/30 flex items-start gap-3">
@@ -367,9 +457,90 @@ export default function NgoDashboard() {
         </div>
       )}
 
+      <section id="ngo-overview" className="mb-7 scroll-mt-24">
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
+          <DashboardStat label="Available food offers" value={openOffers.length} detail="Open community listings" icon={Package} loading={loading} />
+          <DashboardStat label="Nearby donations" value={nearbyOffers.length} detail="Within 10 km of your area" icon={MapPin} tone="orange" loading={loading} />
+          <DashboardStat label="AI recommended donations" value={recommendedOffers.length} detail={myOpenNeed ? `Ranked for ${myOpenNeed.category}` : 'Ranked by nearby availability'} icon={Sparkles} tone="blue" loading={loading} />
+          <DashboardStat label="Active pickup requests" value={activeRequests.length} detail="Pickup coordination in progress" icon={ClipboardList} tone="orange" loading={loading} />
+          <DashboardStat label="Completed pickups" value={completedRequests.length} detail="Confirmed handovers" icon={Check} loading={loading} />
+        </div>
+        {categoryTotals.length > 0 && (
+          <div className="mt-4 rounded-2xl border border-cream-200 bg-white p-5 shadow-soft">
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <div>
+                <h2 className="font-serif text-lg font-semibold text-forest-900">Available donation categories</h2>
+                <p className="text-xs text-forest-500">Current live offers, grouped by food category.</p>
+              </div>
+              <Utensils size={18} className="text-forest-500" />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              {categoryTotals.map(([category, count]) => (
+                <div key={category} className="rounded-xl bg-cream-50 p-3">
+                  <div className="mb-2 flex justify-between gap-2 text-xs"><span className="truncate font-medium text-forest-700">{category}</span><span className="font-semibold text-forest-900">{count}</span></div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-cream-200"><div className="h-full rounded-full bg-forest-500" style={{ width: `${Math.max(8, (count / Math.max(categoryTotals[0][1], 1)) * 100)}%` }} /></div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section id="ngo-invitations" className="mb-7 scroll-mt-24">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <h2 className="font-serif text-lg font-semibold text-forest-900">Pickup invitations</h2>
+          {pendingInvitations.length > 0 && <Badge tone="amber">{pendingInvitations.length} pending</Badge>}
+          <p className="text-xs text-forest-500">A donor invitation is optional. Accepting creates a pending pickup request; the donor must still approve it.</p>
+        </div>
+        {invitationError && <p role="alert" className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{invitationError}</p>}
+        {invitations.length === 0 ? (
+          <EmptyState icon={<HeartHandshake size={24} />} title="No pickup invitations yet" message="Donor invitations for food offers will appear here." />
+        ) : (
+          <div className="space-y-3">
+            {invitations.map((invitation) => (
+              <article key={invitation.id} className="card p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-semibold text-forest-900">{invitation.offerTitle}</h3>
+                    <p className="mt-1 text-xs text-forest-500">{invitation.donorOrganization} · {invitation.donorName}</p>
+                    <p className="mt-2 text-sm text-forest-700">{invitation.category} · {invitation.quantity ?? 'Quantity unavailable'} {invitation.unit} · {invitation.servings ?? 'Servings unavailable'} servings</p>
+                    <p className="mt-1 text-xs text-forest-500">{invitation.area || 'Area unavailable'}{invitation.pickupDeadline ? ` · Pickup by ${FMT(invitation.pickupDeadline)}` : ''}</p>
+                    {invitation.message && <p className="mt-2 rounded-lg bg-cream-50 p-2 text-xs text-forest-600">{invitation.message}</p>}
+                  </div>
+                  <Badge tone={invitation.status === 'pending' ? 'amber' : invitation.status === 'accepted' ? 'green' : 'gray'} className="capitalize">{invitation.status}</Badge>
+                </div>
+                {invitation.status === 'pending' ? (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => respondToInvitation(invitation, 'accept')}
+                      disabled={!isVerified || respondingInvitationId !== null}
+                      className="btn-primary text-xs disabled:opacity-60"
+                    >
+                      <Check size={13} /> {respondingInvitationId === invitation.id ? 'Accepting...' : 'Accept & request pickup'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => respondToInvitation(invitation, 'decline')}
+                      disabled={!isVerified || respondingInvitationId !== null}
+                      className="btn-danger text-xs disabled:opacity-60"
+                    >
+                      <X size={13} /> Decline
+                    </button>
+                  </div>
+                ) : invitation.status === 'accepted' ? (
+                  <p className="mt-3 text-xs font-medium text-forest-700">Pickup request sent. Waiting for the donor to review and approve.</p>
+                ) : null}
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
       {/* My needs */}
-      {myNeeds.length > 0 && (
-        <section className="mb-8">
+      <section id="ngo-needs" className="mb-7 scroll-mt-24">
+        {myNeeds.length > 0 ? (
+        <section className="mb-0">
           <h2 className="font-serif text-lg font-semibold text-forest-900 mb-3 flex items-center gap-2">
             <HeartHandshake size={18} className="text-amber-500" /> Your active food needs
           </h2>
@@ -395,7 +566,13 @@ export default function NgoDashboard() {
             ))}
           </div>
         </section>
-      )}
+        ) : (
+          <div className="mb-1 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-forest-200 bg-white p-4">
+            <div><h2 className="font-serif font-semibold text-forest-900">Your food requirements</h2><p className="text-xs text-forest-500">Post a need to improve relevant donation recommendations.</p></div>
+            <button onClick={() => setShowNeedForm(true)} disabled={!isVerified} className="btn-secondary text-xs"><Plus size={14} /> Add requirement</button>
+          </div>
+        )}
+      </section>
 
       {isVerified && forecast && (
         <section className="card p-4 mb-8">
@@ -425,8 +602,32 @@ export default function NgoDashboard() {
         </section>
       )}
 
+      {recommendedOffers.length > 0 && (
+        <section className="mb-8 rounded-2xl border border-forest-200 bg-forest-50/60 p-4 sm:p-5" aria-labelledby="ngo-recommendations-title">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 id="ngo-recommendations-title" className="flex items-center gap-2 font-serif text-lg font-semibold text-forest-900"><Sparkles size={17} className="text-amber-500" /> Recommended food donations</h2>
+              <p className="mt-1 text-xs text-forest-600">{myOpenNeed ? `Ranked against your ${myOpenNeed.category} food requirement.` : 'Ranked by proximity until you post a food requirement.'}</p>
+            </div>
+            <button type="button" onClick={() => { setSort(myOpenNeed ? 'match' : 'distance'); document.getElementById('ngo-offers')?.scrollIntoView({ behavior: 'smooth' }); }} className="btn-ghost text-xs">Browse all offers <ExternalLink size={13} /></button>
+          </div>
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {recommendedOffers.slice(0, 3).map((offer) => (
+              <article key={offer.id} className="rounded-xl border border-white bg-white p-4 shadow-soft transition hover:-translate-y-0.5 hover:shadow-card">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0"><p className="truncate font-semibold text-forest-900">{offer.title}</p><p className="mt-1 text-xs text-forest-500">{offer.donorOrg} · {offer.area}</p></div>
+                  <Badge tone="green">{myOpenNeed && user ? `${matchScore(offer, myOpenNeed, user).score}%` : `${distanceKm(ngoCoords, offer)} km`}</Badge>
+                </div>
+                <p className="mt-3 text-xs text-forest-600">{offer.category} · {offer.quantity} {offer.unit} · ~{offer.servings} servings</p>
+                <button type="button" onClick={() => setSelectedOffer(offer)} className="btn-primary mt-3 w-full text-xs">View & request pickup</button>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Available offers with Live Map & Distance */}
-      <section className="mb-10">
+      <section id="ngo-offers" className="mb-8 scroll-mt-24">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <h2 className="font-serif text-lg font-semibold text-forest-900 flex items-center gap-2">
             <HandHeart size={18} className="text-forest-600" /> Available surplus food nearby
@@ -573,8 +774,9 @@ export default function NgoDashboard() {
       </section>
 
       {/* My pickup requests */}
-      <section>
-        <h2 className="font-serif text-lg font-semibold text-forest-900 mb-3">Your pickup requests</h2>
+      <section id="ngo-requests" className="mb-8 scroll-mt-24">
+        <h2 className="font-serif text-lg font-semibold text-forest-900 mb-1">Active pickup requests & history</h2>
+        <p className="mb-3 text-xs text-forest-500">Follow each pickup from donor approval through completed handover.</p>
         {requests.length === 0 ? (
           <EmptyState
             icon={<HeartHandshake size={26} />}
@@ -708,6 +910,21 @@ export default function NgoDashboard() {
                 </div>
               );
             })}
+          </div>
+        )}
+      </section>
+      <section id="ngo-activity" className="scroll-mt-24">
+        <h2 className="mb-3 font-serif text-lg font-semibold text-forest-900">Recent activity</h2>
+        {recentActivity.length === 0 ? (
+          <EmptyState icon={<Clock3 size={24} />} title="No pickup activity yet" message="New request and handover updates will appear here." />
+        ) : (
+          <div className="divide-y divide-cream-200 rounded-2xl border border-cream-200 bg-white px-4">
+            {recentActivity.map((request) => (
+              <div key={request.id} className="flex items-center justify-between gap-3 py-3">
+                <div className="min-w-0"><p className="truncate text-sm font-medium text-forest-800">{offers.find((offer) => offer.id === request.offerId)?.title || request.offerTitle || 'Food pickup'}</p><p className="text-xs text-forest-500">{FMT(request.updatedAt)}</p></div>
+                <Badge tone={request.status === 'completed' ? 'green' : request.status === 'pending' ? 'amber' : 'blue'} className="capitalize">{request.status.replace(/_/g, ' ')}</Badge>
+              </div>
+            ))}
           </div>
         )}
       </section>
@@ -996,7 +1213,7 @@ export default function NgoDashboard() {
           onClose={() => setCertReq(null)}
         />
       )}
-    </div>
+    </DashboardLayout>
   );
 }
 

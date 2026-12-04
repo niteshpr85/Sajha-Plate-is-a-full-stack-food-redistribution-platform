@@ -46,6 +46,17 @@ function makePinIcon(tone: 'donor' | 'ngo' | 'selected' = 'donor') {
   });
 }
 
+function escapeHtml(value: string) {
+  const entities: Record<string, string> = {
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  };
+  return value.replace(/[&<>"']/g, (character) => entities[character] ?? character);
+}
+
 export default function LiveMap({
   center,
   zoom = 12,
@@ -59,13 +70,15 @@ export default function LiveMap({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
+  const initialViewRef = useRef({ center, zoom });
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
+    const initialView = initialViewRef.current;
     const map = L.map(containerRef.current, {
-      center: [center.lat, center.lng],
-      zoom,
+      center: [initialView.center.lat, initialView.center.lng],
+      zoom: initialView.zoom,
       scrollWheelZoom: true,
     });
 
@@ -121,9 +134,9 @@ export default function LiveMap({
       });
       const popupHtml = `
         <div style="font-family:sans-serif;min-width:150px;">
-          <div style="font-weight:700;font-size:13px;color:#14532d;">${p.title}</div>
-          ${p.subtitle ? `<div style="font-size:11px;color:#4b5563;margin-top:2px;">${p.subtitle}</div>` : ''}
-          ${p.badge ? `<div style="font-size:11px;font-weight:600;color:#b45309;margin-top:4px;">${p.badge}</div>` : ''}
+          <div style="font-weight:700;font-size:13px;color:#14532d;">${escapeHtml(p.title)}</div>
+          ${p.subtitle ? `<div style="font-size:11px;color:#4b5563;margin-top:2px;">${escapeHtml(p.subtitle)}</div>` : ''}
+          ${p.badge ? `<div style="font-size:11px;font-weight:600;color:#b45309;margin-top:4px;">${escapeHtml(p.badge)}</div>` : ''}
         </div>
       `;
       marker.bindPopup(popupHtml);

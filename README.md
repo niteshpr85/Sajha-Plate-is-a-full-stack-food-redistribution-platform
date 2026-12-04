@@ -8,7 +8,7 @@ Sajha Plate is a food donation coordination platform that helps food donors and 
 - **NGOs** can browse offers in a list or on a map, filter and sort them, post food needs, and request pickups.
 - **Pickup coordination** supports explicit donor approval, pickup codes, volunteer assignments, readiness and collection confirmations, a persisted status timeline, handover details, proof photos, and completion records. Recommendations and assignments never approve a pickup automatically.
 - **Volunteers** can register for admin verification, set availability, accept an open pickup task, view pickup details after assignment, and confirm collection with the donor's code.
-- **Donor recommendations** rank verified NGOs by open food needs, quantity fit, distance/area, and pickup timing; the donor still chooses whether to approve an incoming request.
+- **AI donation matching** deterministically ranks verified, eligible NGOs without a paid AI service. Configurable weights are distance (30%), food category (25%), NGO demand and quantity/servings fit (25%), current pickup workload (10%), and donation urgency (10%). Missing coordinates, demand, or deadlines reduce the score instead of receiving a perfect match. Donors can invite a recommended NGO; accepting creates a normal pending pickup request that still requires donor approval.
 - **Administrators** can review and verify donor, NGO, and volunteer accounts; inspect offers, requests, and activity; view donation charts; and export completed records as CSV.
 - **NGO planning** uses Pandas and scikit-learn linear regression on the NGO's recorded monthly needs. It shows no fabricated sample data and is not a guarantee or automatic order; sparse history is explicitly marked low-confidence.
 - **Impact page** summarizes donor-confirmed records, keeps food quantities separated by unit, and labels serving counts as estimates.
@@ -84,7 +84,8 @@ All API routes are under `/api`.
 | Health | `GET /api/health` |
 | Authentication | `POST /api/register`, `POST /api/login`, `GET /api/me`, `POST /api/logout` |
 | Food offers | `GET /api/offers`, `POST /api/offers`, `PUT /api/offers/<id>`, `PATCH /api/offers/<id>/cancel` |
-| Recommendations | `GET /api/offers/<id>/recommendations` (donor-owned offer or admin) |
+| Recommendations | `GET /api/offers/<id>/recommendations` (legacy), `GET /api/matching/offers/<id>`, `GET /api/matching/recommendations/<id>` (donor-owned offer or admin) |
+| Pickup invitations | `GET /api/matching/invitations`, `POST /api/matching/offers/<id>/invitations`, `PATCH /api/matching/invitations/<id>` (verified donor/NGO, role and ownership checked) |
 | NGO needs | `GET /api/needs`, `POST /api/needs`, `GET /api/needs/predictions` |
 | Pickup requests | `GET /api/requests`, `POST /api/requests`, request actions under `/api/requests/<id>/...`, and `GET /api/requests/<id>/events` |
 | Volunteers | `GET /api/volunteer/tasks`, `PATCH /api/volunteer/availability`, `PATCH /api/requests/<id>/assign-volunteer`, and `PATCH /api/requests/<id>/volunteer-pickup` |

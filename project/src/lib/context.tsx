@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { DB, User } from '@/lib/types';
 import { AREAS, loadDB, saveDB, resetDB } from '@/lib/store';
 
@@ -71,7 +71,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     saveDB(db);
   }, [db]);
 
-  const refreshMe = async (): Promise<User | null> => {
+  const refreshMe = useCallback(async (): Promise<User | null> => {
     try {
       const res = await apiFetch('/api/me');
       if (!res.ok) {
@@ -92,11 +92,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } finally {
       setAuthLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     refreshMe();
-  }, []);
+  }, [refreshMe]);
 
   const setDB = (next: DB) => setDbState({ ...next });
 

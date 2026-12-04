@@ -108,7 +108,13 @@ export default function Impact() {
             {storiesWithGreetingOrPhoto.map((r) => (
               <div key={r.id} className="card overflow-hidden flex flex-col">
                 {r.proofPhoto && (
-                  <img src={r.proofPhoto} alt={r.title} className="h-40 w-full object-cover" />
+                  <img
+                    src={r.proofPhoto}
+                    alt={r.title}
+                    className="h-40 w-full object-cover"
+                    loading="lazy"
+                    decoding="async"
+                  />
                 )}
                 <div className="p-4 flex-1 flex flex-col">
                   <p className="text-xs font-semibold text-amber-700">

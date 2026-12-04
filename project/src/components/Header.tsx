@@ -28,7 +28,7 @@ export default function Header() {
   return (
     <header className="sticky top-0 z-40 bg-cream-50/85 backdrop-blur-md border-b border-cream-200">
       <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-2">
-        <button onClick={() => go('/')} className="flex items-center gap-2 shrink-0">
+        <Link to="/" onClick={() => setMenu(false)} aria-label="Sajha Plate home" className="flex items-center gap-2 shrink-0">
           <div className="w-9 h-9 rounded-xl bg-forest-600 text-white flex items-center justify-center shadow-soft">
             <HandHeart size={20} />
           </div>
@@ -36,9 +36,9 @@ export default function Header() {
             <div className="font-serif font-semibold text-forest-900 text-lg">Sajha Plate</div>
             <div className="text-[10px] uppercase tracking-wider text-forest-500 -mt-0.5">Surplus food coordination</div>
           </div>
-        </button>
+        </Link>
 
-        <nav className="hidden md:flex items-center gap-1">
+        <nav aria-label="Main navigation" className="hidden md:flex items-center gap-1">
           {links.map((l) => (
             <Link
               key={l.to}
@@ -101,7 +101,9 @@ export default function Header() {
           <button
             className="md:hidden p-2 rounded-lg text-forest-700 hover:bg-cream-100"
             onClick={() => setMenu((v) => !v)}
-            aria-label="Menu"
+            aria-label={menu ? 'Close menu' : 'Open menu'}
+            aria-expanded={menu}
+            aria-controls="mobile-navigation"
           >
             {menu ? <X size={22} /> : <Menu size={22} />}
           </button>
@@ -109,7 +111,7 @@ export default function Header() {
       </div>
 
       {menu && (
-        <div className="md:hidden border-t border-cream-200 bg-cream-50 px-4 py-3 space-y-1">
+        <nav id="mobile-navigation" aria-label="Mobile navigation" className="md:hidden border-t border-cream-200 bg-cream-50 px-4 py-3 space-y-1">
           {links.map((l) => (
             <button key={l.to} onClick={() => go(l.to)} className={`w-full text-left px-3 py-2 rounded-lg text-sm font-medium ${loc.pathname === l.to ? 'bg-cream-100 text-forest-900' : 'text-forest-600'}`}>
               {l.label}
@@ -135,7 +137,7 @@ export default function Header() {
               <Badge tone="amber">Pending verification</Badge>
             </div>
           )}
-        </div>
+        </nav>
       )}
     </header>
   );

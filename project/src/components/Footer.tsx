@@ -1,42 +1,52 @@
-import { HandHeart, Heart } from 'lucide-react';
+import { HandHeart, Heart, ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 export default function Footer() {
   return (
-    <footer className="mt-16 border-t border-cream-200 bg-cream-100">
-      <div className="max-w-6xl mx-auto px-4 py-10 grid gap-8 md:grid-cols-4">
-        <div className="md:col-span-2">
-          <div className="flex items-center gap-2 mb-3">
-            <div className="w-8 h-8 rounded-lg bg-forest-600 text-white flex items-center justify-center">
-              <HandHeart size={18} />
-            </div>
-            <span className="font-serif font-semibold text-forest-900 text-lg">Sajha Plate</span>
-          </div>
-          <p className="text-sm text-forest-600 max-w-sm">
-            A demo coordination platform connecting surplus food from donors with NGOs who can distribute it. Not a
-            food delivery service — donors and NGOs coordinate pickup directly.
+    <footer className="mt-8 bg-forest-950 text-cream-50">
+      <div className="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 sm:py-14 md:grid-cols-[1.4fr_0.7fr_0.9fr] lg:px-8">
+        <div>
+          <Link to="/" aria-label="Sajha Plate home" className="mb-4 inline-flex items-center gap-3">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-forest-600 text-white">
+              <HandHeart size={21} />
+            </span>
+            <span className="font-serif text-xl font-semibold">Sajha Plate</span>
+          </Link>
+          <p className="max-w-md text-sm leading-6 text-cream-100/75">
+            A good meal brings people together. We help local food donors, community organizations, and volunteers
+            coordinate surplus food pickups—one thoughtful connection at a time.
           </p>
+          <Link to="/register" className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-amber-400 hover:text-amber-300">
+            Be part of the community <ArrowRight size={15} />
+          </Link>
         </div>
-        <div>
-          <h4 className="text-sm font-semibold text-forest-900 mb-3">Explore</h4>
-          <ul className="space-y-2 text-sm text-forest-600">
-            <li><Link to="/how-it-works" className="hover:text-forest-900">How it works</Link></li>
-            <li><Link to="/impact" className="hover:text-forest-900">Impact</Link></li>
-            <li><Link to="/register" className="hover:text-forest-900">Get started</Link></li>
-            <li><Link to="/login" className="hover:text-forest-900">Log in</Link></li>
+
+        <nav aria-label="Footer navigation">
+          <h2 className="mb-4 text-xs font-bold uppercase tracking-[0.16em] text-cream-200">Explore</h2>
+          <ul className="space-y-3 text-sm text-cream-100/75">
+            <li><Link to="/how-it-works" className="hover:text-white">How it works</Link></li>
+            <li><Link to="/impact" className="hover:text-white">Community impact</Link></li>
+            <li><Link to="/register?role=donor" className="hover:text-white">Donate food</Link></li>
+            <li><Link to="/register?role=ngo" className="hover:text-white">Request food</Link></li>
           </ul>
-        </div>
+        </nav>
+
         <div>
-          <h4 className="text-sm font-semibold text-forest-900 mb-3">Demo disclaimer</h4>
-          <p className="text-xs text-forest-500">
-            All accounts, offers, match scores, notifications, photos, certificates, and impact figures on this site
-            are simulated demo data. No real verification or notification is performed.
+          <h2 className="mb-4 text-xs font-bold uppercase tracking-[0.16em] text-cream-200">Made for sharing</h2>
+          <p className="text-sm leading-6 text-cream-100/75">
+            Sajha Plate is a coordination platform, not a delivery service. Donors and NGOs arrange pickup directly.
+          </p>
+          <p className="mt-3 text-xs leading-5 text-cream-100/55">
+            Demo accounts, sample listings, and platform activity are simulated. Impact figures reflect recorded
+            donor-confirmed handovers.
           </p>
         </div>
       </div>
-      <div className="border-t border-cream-200 py-4 text-center text-xs text-forest-500">
-        <Heart size={12} className="inline mb-0.5 mr-1 text-amber-500" />
-        Sajha Plate — a community surplus food coordination demo. Built for demonstration only.
+      <div className="border-t border-white/10">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 py-4 text-center text-xs text-cream-100/60 sm:flex-row sm:px-6 sm:text-left lg:px-8">
+          <span>© {new Date().getFullYear()} Sajha Plate. Sharing good, together.</span>
+          <span><Heart size={12} className="mr-1 inline text-amber-400" /> Community comes first.</span>
+        </div>
       </div>
     </footer>
   );

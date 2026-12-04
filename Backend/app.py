@@ -18,7 +18,7 @@ from flask import Flask, Response, jsonify, request, session
 from flask_cors import CORS
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from werkzeug.security import check_password_hash, generate_password_hash
-from services.donation_matching import rank_ngo_for_offer
+from services.donation_matching import MATCH_WEIGHTS, rank_ngo_for_offer
 from services.demand_prediction import forecast_monthly_need
 
 load_dotenv()
@@ -431,6 +431,18 @@ def ensure_sqlite_schema():
         )
     """)
     cursor.execute("""
+        CREATE TABLE IF NOT EXISTS pickup_invitations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            offer_id INTEGER NOT NULL,
+            donor_id INTEGER NOT NULL,
+            ngo_id INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            message TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    cursor.execute("""
         CREATE TABLE IF NOT EXISTS notifications (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             user_id INTEGER NOT NULL,
@@ -463,6 +475,14 @@ def ensure_sqlite_schema():
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_needs_ngo_status ON food_needs(ngo_id, status)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_requests_volunteer_status ON pickup_requests(volunteer_id, status)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_requests_offer_status ON pickup_requests(offer_id, status)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_invitations_ngo_status ON pickup_invitations(ngo_id, status)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_invitations_offer_ngo ON pickup_invitations(offer_id, ngo_id)")
+    cursor.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_pending_offer_invitation
+        ON pickup_invitations(offer_id, ngo_id) WHERE status = 'pending'
+        """
+    )
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_donations_completed ON donation_records(completed_at)")
     cursor.execute("SELECT id FROM users WHERE role = 'admin' LIMIT 1")
     if not cursor.fetchone():
@@ -613,6 +633,30 @@ def serialize_request(row, include_pickup_code=False):
         "updatedAt": to_ms(row.get("updated_at") or row.get("created_at")),
         "completedAt": to_ms(row.get("completed_at")),
         "recordId": rec_id,
+    }
+
+
+def serialize_pickup_invitation(row):
+    return {
+        "id": str(row["id"]),
+        "offerId": str(row["offer_id"]),
+        "offerTitle": row.get("offer_title") or "Food offer",
+        "category": row.get("offer_category") or "",
+        "quantity": float(row["offer_quantity"]) if row.get("offer_quantity") is not None else None,
+        "unit": row.get("offer_unit") or "",
+        "servings": int(row["offer_servings"]) if row.get("offer_servings") is not None else None,
+        "area": row.get("offer_area") or "",
+        "pickupDeadline": to_ms(row.get("offer_deadline")),
+        "donorId": str(row["donor_id"]),
+        "donorName": row.get("donor_name") or "",
+        "donorOrganization": row.get("donor_org") or "",
+        "ngoId": str(row["ngo_id"]),
+        "ngoName": row.get("ngo_name") or "",
+        "ngoOrganization": row.get("ngo_org") or "",
+        "status": row.get("status") or "pending",
+        "message": row.get("message") or "",
+        "createdAt": to_ms(row.get("created_at")),
+        "updatedAt": to_ms(row.get("updated_at")),
     }
 
 
@@ -1027,6 +1071,8 @@ def list_offers():
 
 
 @app.get("/api/offers/<int:offer_id>/recommendations")
+@app.get("/api/matching/offers/<int:offer_id>")
+@app.get("/api/matching/recommendations/<int:offer_id>")
 def offer_recommendations(offer_id):
     connection = None
     cursor = None
@@ -1034,13 +1080,24 @@ def offer_recommendations(offer_id):
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
         me = get_logged_in_user(cursor)
-        if not me or me["role"] not in ("donor", "admin"):
+        if not me:
+            return jsonify({"ok": False, "message": "Authentication is required."}), 401
+        if me["role"] not in ("donor", "admin"):
             return jsonify({"ok": False, "message": "Donor access is required."}), 403
 
         cursor.execute("SELECT * FROM food_offers WHERE id = %s", (offer_id,))
         offer_row = cursor.fetchone()
         if not offer_row or (me["role"] == "donor" and int(offer_row["donor_id"]) != int(me["id"])):
             return jsonify({"ok": False, "message": "Food offer not found."}), 404
+        if offer_row.get("status") != "available":
+            return jsonify({"ok": False, "message": "This food offer is no longer available for matching."}), 409
+
+        deadline = to_ms(
+            offer_row.get("pickup_deadline") or offer_row.get("expires_at") or offer_row.get("deadline")
+        )
+        now_ms = int(datetime.now().timestamp() * 1000)
+        if deadline is None or deadline < now_ms:
+            return jsonify({"ok": False, "message": "This food offer has no valid upcoming pickup deadline."}), 409
 
         cursor.execute(
             """
@@ -1051,53 +1108,403 @@ def offer_recommendations(offer_id):
         ngos = cursor.fetchall()
         cursor.execute(
             """
-            SELECT ngo_id, category, min_quantity, max_quantity, unit, needed_by
-            FROM food_needs WHERE status = 'open'
+            SELECT fn.id, fn.ngo_id, fn.category, fn.min_quantity, fn.max_quantity,
+                   fn.unit, fn.needed_by, fn.area, fn.notes
+            FROM food_needs fn
+            JOIN users u ON u.id = fn.ngo_id
+            WHERE fn.status = 'open' AND u.role = 'ngo' AND u.status = 'verified'
             """
         )
         all_needs = cursor.fetchall()
-        deadline = to_ms(
-            offer_row.get("pickup_deadline") or offer_row.get("expires_at") or offer_row.get("deadline")
+        cursor.execute(
+            """
+            SELECT ngo_id, COUNT(*) AS active_count
+            FROM pickup_requests
+            WHERE status IN (
+                'pending', 'approved', 'volunteer_assigned', 'ready_for_pickup',
+                'picked_up', 'handover'
+            )
+            GROUP BY ngo_id
+            """
         )
+        active_pickups = {int(row["ngo_id"]): int(row["active_count"]) for row in cursor.fetchall()}
+        cursor.execute(
+            """
+            SELECT ngo_id FROM pickup_requests
+            WHERE offer_id = %s AND status IN (
+                'pending', 'approved', 'volunteer_assigned', 'ready_for_pickup',
+                'picked_up', 'handover'
+            )
+            """,
+            (offer_id,),
+        )
+        requested_ngo_ids = {int(row["ngo_id"]) for row in cursor.fetchall()}
+        cursor.execute(
+            """
+            SELECT ngo_id, status FROM pickup_invitations
+            WHERE offer_id = %s
+            ORDER BY id DESC
+            """,
+            (offer_id,),
+        )
+        invitation_statuses = {}
+        for row in cursor.fetchall():
+            invitation_statuses.setdefault(int(row["ngo_id"]), row["status"])
+
         offer = {
             "category": offer_row.get("category") or "Cooked meal",
-            "quantity": offer_row.get("quantity") or 0,
-            "unit": offer_row.get("unit") or "kg",
-            "servings": offer_row.get("servings") or 0,
+            "quantity": offer_row.get("quantity"),
+            "unit": offer_row.get("unit"),
+            "servings": offer_row.get("servings"),
             "ready_at_ms": to_ms(offer_row.get("ready_at") or offer_row.get("ready_time")),
             "area": offer_row.get("area") or "",
             "lat": offer_row.get("lat"),
             "lng": offer_row.get("lng"),
             "pickup_deadline_ms": deadline,
         }
-        now_ms = int(datetime.now().timestamp() * 1000)
         recommendations = []
         for ngo in ngos:
+            ngo_id = int(ngo["id"])
+            if ngo_id in requested_ngo_ids:
+                continue
             ngo_needs = [
                 {
                     **need,
                     "needed_by_ms": to_ms(need.get("needed_by")),
                 }
                 for need in all_needs
-                if int(need["ngo_id"]) == int(ngo["id"])
+                if int(need["ngo_id"]) == ngo_id
             ]
-            match = rank_ngo_for_offer(offer, ngo, ngo_needs, now_ms)
+            match = rank_ngo_for_offer(
+                offer,
+                ngo,
+                ngo_needs,
+                now_ms,
+                active_pickup_count=active_pickups.get(ngo_id, 0),
+            )
+            requirements = [
+                {
+                    "id": str(need["id"]),
+                    "category": need["category"],
+                    "minQuantity": float(need["min_quantity"]),
+                    "maxQuantity": float(need["max_quantity"]),
+                    "unit": need["unit"],
+                    "neededBy": to_ms(need.get("needed_by")),
+                    "area": need["area"],
+                    "notes": need["notes"] or "",
+                }
+                for need in ngo_needs
+            ]
             recommendations.append({
-                "ngoId": str(ngo["id"]),
+                "ngoId": str(ngo_id),
                 "ngoName": ngo["name"],
                 "organization": ngo["organization"],
                 "area": ngo["area"],
+                "verified": True,
+                "lat": float(ngo["lat"]) if ngo.get("lat") is not None else None,
+                "lng": float(ngo["lng"]) if ngo.get("lng") is not None else None,
+                "activePickupCount": active_pickups.get(ngo_id, 0),
+                "invitationStatus": invitation_statuses.get(ngo_id),
+                "requirements": requirements,
                 **match,
             })
         recommendations.sort(key=lambda item: (-item["score"], item["organization"].casefold()))
+        safe_offer = {
+            "id": str(offer_row["id"]),
+            "title": offer_row.get("title") or "Surplus Food",
+            "category": offer.get("category"),
+            "quantity": float(offer["quantity"]) if offer.get("quantity") is not None else None,
+            "unit": offer.get("unit"),
+            "servings": int(offer["servings"]) if offer.get("servings") is not None else None,
+            "area": offer.get("area"),
+            "lat": float(offer["lat"]) if offer.get("lat") is not None else None,
+            "lng": float(offer["lng"]) if offer.get("lng") is not None else None,
+            "readyAt": offer["ready_at_ms"],
+            "pickupDeadline": deadline,
+        }
         return jsonify({
             "ok": True,
+            "offer": safe_offer,
             "recommendations": recommendations[:10],
+            "weights": MATCH_WEIGHTS,
             "notice": "Recommendations are suggestions only. Donors must review and approve every pickup request.",
         })
     except Exception as error:
         app.logger.exception("Failed to rank NGO recommendations for offer %s", offer_id)
         return jsonify({"ok": False, "message": "Could not load recommendations."}), 500
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            connection.close()
+
+
+@app.get("/api/matching/invitations")
+def list_matching_invitations():
+    connection = None
+    cursor = None
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+        me = get_logged_in_user(cursor)
+        if not me:
+            return jsonify({"ok": False, "message": "Authentication is required."}), 401
+        if me["role"] not in ("donor", "ngo"):
+            return jsonify({"ok": False, "message": "Donor or NGO access is required."}), 403
+        if me["status"] != "verified":
+            return jsonify({"ok": False, "message": "A verified account is required."}), 403
+
+        actor_column = "ngo_id" if me["role"] == "ngo" else "donor_id"
+        cursor.execute(
+            f"""
+            SELECT pi.id, pi.offer_id, pi.donor_id, pi.ngo_id, pi.status, pi.message,
+                   pi.created_at, pi.updated_at, fo.title AS offer_title,
+                   fo.category AS offer_category, fo.quantity AS offer_quantity,
+                   fo.unit AS offer_unit, fo.servings AS offer_servings,
+                   fo.area AS offer_area, fo.pickup_deadline AS offer_deadline,
+                   fo.status AS offer_status,
+                   donor.name AS donor_name, donor.organization AS donor_org,
+                   ngo.name AS ngo_name, ngo.organization AS ngo_org
+            FROM pickup_invitations pi
+            JOIN food_offers fo ON fo.id = pi.offer_id
+            JOIN users donor ON donor.id = pi.donor_id
+            JOIN users ngo ON ngo.id = pi.ngo_id
+            WHERE pi.{actor_column} = %s
+            ORDER BY pi.created_at DESC
+            LIMIT 100
+            """,
+            (me["id"],),
+        )
+        invitation_rows = cursor.fetchall()
+        now_ms = int(datetime.now().timestamp() * 1000)
+        for row in invitation_rows:
+            deadline = to_ms(row.get("offer_deadline"))
+            if (
+                row["status"] == "pending"
+                and (row.get("offer_status") != "available" or deadline is None or deadline < now_ms)
+            ):
+                cursor.execute(
+                    "UPDATE pickup_invitations SET status = 'expired', updated_at = CURRENT_TIMESTAMP WHERE id = %s",
+                    (row["id"],),
+                )
+                row["status"] = "expired"
+        connection.commit()
+        return jsonify({
+            "ok": True,
+            "invitations": [serialize_pickup_invitation(row) for row in invitation_rows],
+        })
+    except Exception:
+        app.logger.exception("Failed to load pickup invitations")
+        return jsonify({"ok": False, "message": "Could not load pickup invitations."}), 500
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            connection.close()
+
+
+@app.post("/api/matching/offers/<int:offer_id>/invitations")
+def create_matching_invitation(offer_id):
+    data = request.get_json(silent=True) or {}
+    connection = None
+    cursor = None
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+        me = get_logged_in_user(cursor)
+        if not me:
+            return jsonify({"ok": False, "message": "Authentication is required."}), 401
+        if me["role"] != "donor":
+            return jsonify({"ok": False, "message": "Only donors can invite an NGO to a food offer."}), 403
+        if me["status"] != "verified":
+            return jsonify({"ok": False, "message": "A verified donor account is required."}), 403
+
+        try:
+            ngo_id = int(data.get("ngoId"))
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "message": "Choose a valid NGO."}), 400
+        message = str(data.get("message") or "").strip()
+        if len(message) > 500:
+            return jsonify({"ok": False, "message": "Invitation notes must be 500 characters or fewer."}), 400
+
+        cursor.execute(
+            "SELECT id, donor_id, status, pickup_deadline FROM food_offers WHERE id = %s",
+            (offer_id,),
+        )
+        offer = cursor.fetchone()
+        if not offer or int(offer["donor_id"]) != int(me["id"]):
+            return jsonify({"ok": False, "message": "Food offer not found."}), 404
+        if offer["status"] != "available":
+            return jsonify({"ok": False, "message": "This food offer is no longer available for invitations."}), 409
+        deadline = to_ms(offer.get("pickup_deadline"))
+        if deadline is None or deadline < int(datetime.now().timestamp() * 1000):
+            return jsonify({"ok": False, "message": "This food offer has no valid upcoming pickup deadline."}), 409
+
+        cursor.execute("SELECT id FROM users WHERE id = %s AND role = 'ngo' AND status = 'verified'", (ngo_id,))
+        if not cursor.fetchone():
+            return jsonify({"ok": False, "message": "Only verified NGOs can receive pickup invitations."}), 404
+        cursor.execute(
+            """
+            SELECT id FROM pickup_requests
+            WHERE offer_id = %s AND ngo_id = %s
+              AND status IN (
+                  'pending', 'approved', 'volunteer_assigned', 'ready_for_pickup',
+                  'picked_up', 'handover'
+              )
+            """,
+            (offer_id, ngo_id),
+        )
+        if cursor.fetchone():
+            return jsonify({"ok": False, "message": "This NGO already has an active pickup request for the offer."}), 409
+        cursor.execute(
+            "SELECT id FROM pickup_invitations WHERE offer_id = %s AND ngo_id = %s AND status = 'pending'",
+            (offer_id, ngo_id),
+        )
+        if cursor.fetchone():
+            return jsonify({"ok": False, "message": "A pickup invitation is already pending for this NGO."}), 409
+
+        cursor.execute(
+            """
+            INSERT INTO pickup_invitations (offer_id, donor_id, ngo_id, message)
+            VALUES (%s, %s, %s, %s)
+            """,
+            (offer_id, me["id"], ngo_id, message),
+        )
+        invitation_id = cursor.lastrowid
+        create_notification(cursor, ngo_id, f"{me['organization']} invited your NGO to request a food pickup.", "info")
+        connection.commit()
+        return jsonify({
+            "ok": True,
+            "invitationId": str(invitation_id),
+            "message": "Pickup invitation sent. The NGO must accept before a pickup request is created.",
+        }), 201
+    except Exception:
+        app.logger.exception("Failed to create pickup invitation for offer %s", offer_id)
+        return jsonify({"ok": False, "message": "Could not send pickup invitation."}), 500
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            connection.close()
+
+
+@app.patch("/api/matching/invitations/<int:invitation_id>")
+def respond_to_matching_invitation(invitation_id):
+    data = request.get_json(silent=True) or {}
+    action = str(data.get("action") or "").strip().lower()
+    if action not in ("accept", "decline"):
+        return jsonify({"ok": False, "message": "Choose accept or decline."}), 400
+
+    connection = None
+    cursor = None
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+        me = get_logged_in_user(cursor)
+        if not me:
+            return jsonify({"ok": False, "message": "Authentication is required."}), 401
+        if me["role"] != "ngo":
+            return jsonify({"ok": False, "message": "Only the invited NGO can respond."}), 403
+        if me["status"] != "verified":
+            return jsonify({"ok": False, "message": "A verified NGO account is required."}), 403
+
+        cursor.execute(
+            """
+            SELECT pi.*, fo.status AS offer_status, fo.pickup_deadline, fo.title AS offer_title,
+                   donor.organization AS donor_org
+            FROM pickup_invitations pi
+            JOIN food_offers fo ON fo.id = pi.offer_id
+            JOIN users donor ON donor.id = pi.donor_id
+            WHERE pi.id = %s AND pi.ngo_id = %s
+            """,
+            (invitation_id, me["id"]),
+        )
+        invitation = cursor.fetchone()
+        if not invitation:
+            return jsonify({"ok": False, "message": "Pickup invitation not found."}), 404
+        if invitation["status"] != "pending":
+            return jsonify({"ok": False, "message": "This pickup invitation has already been answered."}), 409
+
+        deadline = to_ms(invitation.get("pickup_deadline"))
+        if (
+            invitation.get("offer_status") != "available"
+            or deadline is None
+            or deadline < int(datetime.now().timestamp() * 1000)
+        ):
+            cursor.execute(
+                "UPDATE pickup_invitations SET status = 'expired', updated_at = CURRENT_TIMESTAMP WHERE id = %s",
+                (invitation_id,),
+            )
+            connection.commit()
+            return jsonify({"ok": False, "message": "This offer is no longer available; the invitation has expired."}), 409
+
+        if action == "decline":
+            cursor.execute(
+                "UPDATE pickup_invitations SET status = 'declined', updated_at = CURRENT_TIMESTAMP WHERE id = %s",
+                (invitation_id,),
+            )
+            create_notification(
+                cursor,
+                invitation["donor_id"],
+                f"{me['organization']} declined the pickup invitation for {invitation['offer_title']}.",
+                "warning",
+            )
+            connection.commit()
+            return jsonify({"ok": True, "message": "Pickup invitation declined."})
+
+        cursor.execute(
+            """
+            SELECT id FROM pickup_requests
+            WHERE offer_id = %s AND ngo_id = %s
+              AND status IN (
+                  'pending', 'approved', 'volunteer_assigned', 'ready_for_pickup',
+                  'picked_up', 'handover'
+              )
+            """,
+            (invitation["offer_id"], me["id"]),
+        )
+        if cursor.fetchone():
+            cursor.execute(
+                "UPDATE pickup_invitations SET status = 'expired', updated_at = CURRENT_TIMESTAMP WHERE id = %s",
+                (invitation_id,),
+            )
+            connection.commit()
+            return jsonify({"ok": False, "message": "An active pickup request already exists for this offer."}), 409
+
+        cursor.execute(
+            """
+            INSERT INTO pickup_requests (offer_id, ngo_id, status, message)
+            VALUES (%s, %s, 'pending', %s)
+            """,
+            (
+                invitation["offer_id"],
+                me["id"],
+                invitation.get("message") or "Pickup request submitted after donor invitation.",
+            ),
+        )
+        request_id = cursor.lastrowid
+        record_pickup_event(cursor, request_id, me["id"], "pending", "Pickup request submitted after donor invitation")
+        cursor.execute(
+            "UPDATE pickup_invitations SET status = 'accepted', updated_at = CURRENT_TIMESTAMP WHERE id = %s",
+            (invitation_id,),
+        )
+        create_notification(
+            cursor,
+            invitation["donor_id"],
+            f"{me['organization']} accepted your pickup invitation. Review the pending request for {invitation['offer_title']}.",
+            "info",
+        )
+        connection.commit()
+        return jsonify({
+            "ok": True,
+            "requestId": str(request_id),
+            "message": "Invitation accepted. A pending pickup request was sent to the donor for review.",
+        })
+    except Exception:
+        app.logger.exception("Failed to respond to pickup invitation %s", invitation_id)
+        if connection:
+            connection.rollback()
+        return jsonify({"ok": False, "message": "Could not update pickup invitation."}), 500
     finally:
         if cursor:
             cursor.close()
@@ -1188,8 +1595,13 @@ def create_offer_api():
             f"INSERT INTO food_offers ({col_names}) VALUES ({placeholders})",
             tuple(insert_map.values()),
         )
+        offer_id = cursor.lastrowid
         connection.commit()
-        return jsonify({"ok": True, "message": "Surplus food offer published successfully."}), 201
+        return jsonify({
+            "ok": True,
+            "offerId": str(offer_id),
+            "message": "Surplus food offer published successfully.",
+        }), 201
     except ValueError as error:
         return jsonify({"ok": False, "message": str(error)}), 400
     except Exception as error:
@@ -1297,6 +1709,14 @@ def cancel_offer_api(offer_id):
             )
         if cursor.rowcount != 1:
             return jsonify({"ok": False, "message": "Food offer not found."}), 404
+        cursor.execute(
+            """
+            UPDATE pickup_invitations
+            SET status = 'cancelled', updated_at = CURRENT_TIMESTAMP
+            WHERE offer_id = %s AND status = 'pending'
+            """,
+            (offer_id,),
+        )
         connection.commit()
         return jsonify({"ok": True, "message": "Food offer cancelled."})
     except Exception as error:
@@ -1712,6 +2132,14 @@ def create_request_api():
         )
         request_id = cursor.lastrowid
         record_pickup_event(cursor, request_id, me["id"], "pending", "Pickup request submitted")
+        cursor.execute(
+            """
+            UPDATE pickup_invitations
+            SET status = 'accepted', updated_at = CURRENT_TIMESTAMP
+            WHERE offer_id = %s AND ngo_id = %s AND status = 'pending'
+            """,
+            (offer_id, me["id"]),
+        )
         create_notification(cursor, offer["donor_id"], f"{me['organization']} requested your food offer.", "info")
         connection.commit()
         return jsonify({"ok": True, "message": "Pickup request sent to the donor."}), 201
@@ -1993,6 +2421,14 @@ def approve_request_api(req_id):
             (code, req_id),
         )
         cursor.execute("UPDATE food_offers SET status = 'matched' WHERE id = %s", (row["offer_id"],))
+        cursor.execute(
+            """
+            UPDATE pickup_invitations
+            SET status = 'cancelled', updated_at = CURRENT_TIMESTAMP
+            WHERE offer_id = %s AND status = 'pending'
+            """,
+            (row["offer_id"],),
+        )
         record_pickup_event(cursor, req_id, me["id"], "approved", "Donor approved pickup request")
         create_notification(cursor, row["ngo_id"], "Your pickup request was approved.", "success")
         cursor.execute(

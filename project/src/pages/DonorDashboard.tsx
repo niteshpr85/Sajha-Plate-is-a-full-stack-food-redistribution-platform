@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch, useApp } from '@/lib/context';
 import { AREAS, CATEGORIES, UNITS, coordForArea, offerStatusFor } from '@/lib/store';
 import type { FoodOffer, PickupRequest } from '@/lib/types';
@@ -9,6 +9,8 @@ import ConfirmDialog from '@/components/ConfirmDialog';
 import Certificate from '@/components/Certificate';
 import LiveMap from '@/components/LiveMap';
 import PickupTimeline from '@/components/PickupTimeline';
+import DashboardLayout from '@/components/DashboardLayout';
+import DashboardStat from '@/components/DashboardStat';
 import {
   Plus,
   Pencil,
@@ -34,8 +36,25 @@ interface NGORecommendation {
   ngoName: string;
   organization: string;
   area: string;
+  verified: boolean;
   score: number;
   distanceKm: number | null;
+  lat: number | null;
+  lng: number | null;
+  availableServings: number | null;
+  requiredServings: number | null;
+  requiredServingsMax: number | null;
+  invitationStatus: 'pending' | 'accepted' | 'declined' | 'cancelled' | 'expired' | null;
+  requirements: {
+    id: string;
+    category: string;
+    minQuantity: number;
+    maxQuantity: number;
+    unit: string;
+    neededBy: number | null;
+    area: string;
+    notes: string;
+  }[];
   reasons: string[];
 }
 
@@ -107,14 +126,19 @@ export default function DonorDashboard() {
   const [saving, setSaving] = useState(false);
   const [locating, setLocating] = useState(false);
   const [actionError, setActionError] = useState('');
-  const [recommendationOffer, setRecommendationOffer] = useState<FoodOffer | null>(null);
+  const [toast, setToast] = useState('');
+  const dismissToast = useCallback(() => setToast(''), []);
+  const [recommendationOffer, setRecommendationOffer] = useState<Pick<FoodOffer, 'id' | 'title'> | null>(null);
   const [recommendations, setRecommendations] = useState<NGORecommendation[]>([]);
   const [recommendationsLoading, setRecommendationsLoading] = useState(false);
   const [recommendationsError, setRecommendationsError] = useState('');
+  const [matchingOfferLocation, setMatchingOfferLocation] = useState<{ lat: number | null; lng: number | null }>({ lat: null, lng: null });
+  const [invitingNgoId, setInvitingNgoId] = useState<string | null>(null);
+  const [invitationError, setInvitationError] = useState('');
   const [photoAssistantLoading, setPhotoAssistantLoading] = useState(false);
   const [photoAssistantText, setPhotoAssistantText] = useState('');
 
-  const loadDonorData = async () => {
+  const loadDonorData = useCallback(async () => {
     try {
       setLoading(true);
       await refreshMe();
@@ -142,13 +166,13 @@ export default function DonorDashboard() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [refreshMe]);
 
   useEffect(() => {
-    if (user) {
+    if (user?.id) {
       loadDonorData();
     }
-  }, [user?.id]);
+  }, [user?.id, user?.role, loadDonorData]);
 
   const myOffers = useMemo(
     () => offers.filter((o) => o.donorId === user?.id),
@@ -166,6 +190,53 @@ export default function DonorDashboard() {
       return sum + (off?.servings || 0);
     }, 0);
   }, [completedDonations, myOffers]);
+  const recentActivity = useMemo(() => [
+    ...myOffers.map((offer) => ({
+      id: `offer-${offer.id}`,
+      label: `You shared ${offer.title}`,
+      detail: `${offer.quantity} ${offer.unit} · ${offer.status}`,
+      timestamp: offer.createdAt,
+    })),
+    ...requests.map((request) => ({
+      id: `request-${request.id}`,
+      label: `${request.ngoOrg || request.ngoName} requested a pickup`,
+      detail: `${myOffers.find((offer) => offer.id === request.offerId)?.title || request.offerTitle || 'Food offer'} · ${labelReq(request.status)}`,
+      timestamp: request.updatedAt,
+    })),
+  ].sort((a, b) => b.timestamp - a.timestamp).slice(0, 5), [myOffers, requests]);
+
+  const recommendationPins = recommendations
+    .filter((recommendation): recommendation is NGORecommendation & { lat: number; lng: number } =>
+      Number.isFinite(recommendation.lat) && Number.isFinite(recommendation.lng)
+    )
+    .map((recommendation) => ({
+      id: recommendation.ngoId,
+      lat: recommendation.lat,
+      lng: recommendation.lng,
+      title: recommendation.organization,
+      subtitle: recommendation.area,
+      badge: `${recommendation.score}% match${recommendation.distanceKm === null ? '' : ` · ${recommendation.distanceKm} km`}`,
+      tone: 'ngo' as const,
+    }));
+  const recommendationMapCenter =
+    matchingOfferLocation.lat !== null && matchingOfferLocation.lng !== null
+      ? { lat: matchingOfferLocation.lat, lng: matchingOfferLocation.lng }
+      : recommendationPins.length > 0
+        ? { lat: recommendationPins[0].lat, lng: recommendationPins[0].lng }
+        : null;
+  const recommendationMapPins = [
+    ...(matchingOfferLocation.lat !== null && matchingOfferLocation.lng !== null
+      ? [{
+          id: 'donation',
+          lat: matchingOfferLocation.lat,
+          lng: matchingOfferLocation.lng,
+          title: recommendationOffer?.title ?? 'Donation pickup',
+          subtitle: 'Donation location',
+          tone: 'donor' as const,
+        }]
+      : []),
+    ...recommendationPins,
+  ];
 
   if (!user) return null;
   const isVerified = user.status === 'verified';
@@ -259,6 +330,10 @@ export default function DonorDashboard() {
       }
       setShowForm(false);
       await loadDonorData();
+      setToast(editing ? 'Food offer updated.' : 'Food donation published.');
+      if (!editing && data.offerId) {
+        await getRecommendations({ id: String(data.offerId), title: form.title });
+      }
     } catch {
       setErr('Could not connect to backend server.');
     } finally {
@@ -282,20 +357,48 @@ export default function DonorDashboard() {
     reader.readAsDataURL(file);
   };
 
-  const getRecommendations = async (offer: FoodOffer) => {
+  const getRecommendations = async (offer: Pick<FoodOffer, 'id' | 'title'>) => {
     setRecommendationOffer(offer);
     setRecommendations([]);
     setRecommendationsError('');
+    setInvitationError('');
+    setMatchingOfferLocation({ lat: null, lng: null });
     setRecommendationsLoading(true);
     try {
-      const response = await apiFetch(`/api/offers/${offer.id}/recommendations`);
+      const response = await apiFetch(`/api/matching/offers/${offer.id}`);
       const data = await response.json();
       if (!response.ok || !data.ok) throw new Error(data.message || 'Could not load NGO recommendations.');
       setRecommendations(data.recommendations || []);
+      setMatchingOfferLocation({
+        lat: typeof data.offer?.lat === 'number' ? data.offer.lat : null,
+        lng: typeof data.offer?.lng === 'number' ? data.offer.lng : null,
+      });
     } catch (cause) {
       setRecommendationsError(cause instanceof Error ? cause.message : 'Could not load NGO recommendations.');
     } finally {
       setRecommendationsLoading(false);
+    }
+  };
+
+  const inviteNgoToPickup = async (recommendation: NGORecommendation) => {
+    if (!recommendationOffer) return;
+    setInvitationError('');
+    setInvitingNgoId(recommendation.ngoId);
+    try {
+      const response = await apiFetch(`/api/matching/offers/${recommendationOffer.id}/invitations`, {
+        method: 'POST',
+        body: JSON.stringify({ ngoId: recommendation.ngoId }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.message || 'Could not send pickup invitation.');
+      setRecommendations((current) => current.map((item) => (
+        item.ngoId === recommendation.ngoId ? { ...item, invitationStatus: 'pending' } : item
+      )));
+      setToast(`Pickup invitation sent to ${recommendation.organization}.`);
+    } catch (cause) {
+      setInvitationError(cause instanceof Error ? cause.message : 'Could not send pickup invitation.');
+    } finally {
+      setInvitingNgoId(null);
     }
   };
 
@@ -325,6 +428,7 @@ export default function DonorDashboard() {
       const data = await response.json();
       if (!response.ok || !data.ok) throw new Error(data.message || 'Could not mark food ready.');
       await loadDonorData();
+      setToast('Food marked ready for pickup.');
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : 'Could not mark food ready.');
     }
@@ -344,6 +448,12 @@ export default function DonorDashboard() {
       if (!res.ok || !data.ok) throw new Error(data.message || 'That action could not be completed.');
       setConfirm(null);
       await loadDonorData();
+      setToast(
+        confirm.type === 'approve' ? 'Pickup request approved.'
+          : confirm.type === 'decline' ? 'Pickup request declined.'
+            : confirm.type === 'complete' ? 'Donation completed and certificate created.'
+              : 'Food offer cancelled.'
+      );
 
       if (confirm.type === 'complete') {
         const targetReq = requests.find((r) => r.id === confirm.id);
@@ -362,23 +472,22 @@ export default function DonorDashboard() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-4 py-8">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-        <div>
-          <h1 className="font-serif text-2xl font-semibold text-forest-900">Donor dashboard</h1>
-          <p className="text-sm text-forest-500">
-            Welcome, {user.name} ({user.organization}) — manage surplus food offers and impact certificates.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Badge tone={isVerified ? 'green' : 'amber'}>
-            <ShieldCheck size={12} /> {isVerified ? 'Verified donor' : 'Pending verification'}
-          </Badge>
-          <button onClick={openCreate} disabled={!isVerified} className="btn-primary">
-            <Plus size={16} /> New food offer
-          </button>
-        </div>
-      </div>
+    <DashboardLayout
+      title="Your giving dashboard"
+      subtitle={`Welcome, ${user.name} — coordinate surplus food offers, pickups, and donation history.`}
+      roleLabel="Donor"
+      status={<Badge tone={isVerified ? 'green' : 'amber'}><ShieldCheck size={12} /> {isVerified ? 'Verified donor' : 'Pending verification'}</Badge>}
+      actions={<button onClick={openCreate} disabled={!isVerified} className="btn-primary"><Plus size={16} /> Create donation</button>}
+      navItems={[
+        { label: 'Overview', href: '#donor-overview' },
+        { label: 'Recent activity', href: '#donor-activity' },
+        { label: 'My donations', href: '#donor-offers' },
+        { label: 'Pickup requests', href: '#donor-requests' },
+        { label: 'Donation history', href: '#donor-history' },
+      ]}
+      toast={toast}
+      onToastDismiss={dismissToast}
+    >
 
       {!isVerified && (
         <div className="card p-4 mb-6 bg-amber-400/10 border-amber-400/30 flex items-start gap-3">
@@ -390,15 +499,38 @@ export default function DonorDashboard() {
         </div>
       )}
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-8">
-        <ImpactStat label="Offers posted" value={myOffers.length} icon={Package} tone="forest" />
-        <ImpactStat label="Pickup requests" value={requests.length} icon={Users} tone="amber" />
-        <ImpactStat label="Completed donations" value={completedDonations.length} icon={Award} tone="forest" />
-        <ImpactStat label="Estimated meals shared" value={totalServingsDonated} icon={Utensils} tone="amber" />
+      <div id="donor-overview" className="scroll-mt-24">
+        <div className="mb-6 grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <DashboardStat label="Total donations" value={myOffers.length} detail="Food offers you've shared" icon={Package} loading={loading} />
+          <DashboardStat label="Active food offers" value={myOffers.filter((offer) => ['available', 'matched'].includes(offerStatusFor(offer))).length} detail="Available or awaiting pickup" icon={Utensils} tone="orange" loading={loading} />
+          <DashboardStat label="Completed donations" value={completedDonations.length} detail={`${totalServingsDonated.toLocaleString()} estimated servings`} icon={Award} tone="blue" loading={loading} />
+          <DashboardStat label="Pending pickup requests" value={requests.filter((request) => request.status === 'pending').length} detail="Awaiting your review" icon={Users} tone="orange" loading={loading} />
+        </div>
       </div>
 
-      {completedDonations.length > 0 && (
-        <section className="mb-10">
+      <section id="donor-activity" className="mb-7 scroll-mt-24">
+        <div className="mb-3"><h2 className="font-serif text-lg font-semibold text-forest-900">Recent donation activity</h2><p className="text-xs text-forest-500">The latest food offers and pickup request updates.</p></div>
+        {loading ? (
+          <div className="space-y-2">{[1, 2, 3].map((item) => <div key={item} className="h-14 animate-pulse rounded-xl bg-white" />)}</div>
+        ) : recentActivity.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-forest-200 bg-white p-5 text-sm text-forest-600">
+            Your donation activity will appear here when you post food or receive a pickup request.
+          </div>
+        ) : (
+          <div className="divide-y divide-cream-200 rounded-2xl border border-cream-200 bg-white px-4 shadow-soft">
+            {recentActivity.map((activity) => (
+              <article key={activity.id} className="flex items-center justify-between gap-3 py-3">
+                <div className="min-w-0"><p className="truncate text-sm font-medium text-forest-800">{activity.label}</p><p className="text-xs text-forest-500">{activity.detail}</p></div>
+                <time className="shrink-0 text-[11px] text-forest-400">{FMT(activity.timestamp)}</time>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section id="donor-history" className="mb-8 scroll-mt-24">
+        {completedDonations.length > 0 ? (
+        <section className="mb-2">
           <h2 className="font-serif text-lg font-semibold text-forest-900 mb-3 flex items-center gap-2">
             <Heart size={18} className="text-amber-500 fill-amber-500" /> NGO Appreciation & Certificates
           </h2>
@@ -448,10 +580,21 @@ export default function DonorDashboard() {
             })}
           </div>
         </section>
-      )}
+        ) : (
+          <div className="mb-2 rounded-2xl border border-cream-200 bg-white p-5 text-sm text-forest-600">
+            Your completed donation history and appreciation certificates will appear here after a handover is confirmed.
+          </div>
+        )}
+      </section>
 
-      <section className="mb-10">
-        <h2 className="font-serif text-lg font-semibold text-forest-900 mb-3">Your surplus food offers</h2>
+      <section id="donor-offers" className="mb-8 scroll-mt-24">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <div>
+            <h2 className="font-serif text-lg font-semibold text-forest-900">My donations</h2>
+            <p className="text-xs text-forest-500">Manage your food offers and pickup availability.</p>
+          </div>
+          <button className="btn-secondary text-xs" onClick={openCreate} disabled={!isVerified}><Plus size={14} /> Create donation</button>
+        </div>
         {loading ? (
           <div className="card p-6 text-sm text-forest-500">Loading your offers...</div>
         ) : myOffers.length === 0 ? (
@@ -514,9 +657,9 @@ export default function DonorDashboard() {
                       <button onClick={() => openEdit(o)} className="btn-ghost text-xs flex-1">
                         <Pencil size={13} /> Edit
                       </button>
-                      {(status === 'available' || status === 'matched') && (
+                      {status === 'available' && (
                         <button onClick={() => getRecommendations(o)} className="btn-secondary text-xs flex-1">
-                          <Sparkles size={13} /> Find NGOs
+                          <Sparkles size={13} /> AI recommendations
                         </button>
                       )}
                       {(status === 'available' || status === 'matched') && (
@@ -538,8 +681,9 @@ export default function DonorDashboard() {
         )}
       </section>
 
-      <section>
-        <h2 className="font-serif text-lg font-semibold text-forest-900 mb-3">NGO pickup requests</h2>
+      <section id="donor-requests" className="scroll-mt-24">
+        <h2 className="font-serif text-lg font-semibold text-forest-900 mb-1">Pickup requests</h2>
+        <p className="mb-3 text-xs text-forest-500">Review request status, coordinate pickup, and confirm completed handovers.</p>
         {actionError && <p role="alert" className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{actionError}</p>}
         {requests.length === 0 ? (
           <EmptyState
@@ -906,30 +1050,75 @@ export default function DonorDashboard() {
       <Modal
         open={!!recommendationOffer}
         onClose={() => setRecommendationOffer(null)}
-        title={`NGO suggestions${recommendationOffer ? ` for ${recommendationOffer.title}` : ''}`}
+        title={`AI Recommended NGOs${recommendationOffer ? ` for ${recommendationOffer.title}` : ''}`}
       >
         <p className="mb-3 text-xs text-forest-600">
-          Suggestions are ranked by food needs, quantity, distance, and pickup timing. You still review and approve every request.
+          Verified NGOs are ranked using distance, food-category needs, servings, current pickup workload, and donation urgency. An invitation is not a pickup approval.
         </p>
         {recommendationsLoading && <p className="text-sm text-forest-600">Finding suitable verified NGOs...</p>}
         {recommendationsError && <p role="alert" className="text-sm text-red-600">{recommendationsError}</p>}
         {!recommendationsLoading && !recommendationsError && recommendations.length === 0 && (
-          <p className="text-sm text-forest-600">No verified NGOs are available for this offer yet.</p>
+          <p className="text-sm text-forest-600">No verified eligible NGOs with recorded locations or requirements are available for this offer yet.</p>
         )}
-        <div className="space-y-2">
+        {recommendationMapCenter && recommendationMapPins.length > 0 && (
+          <div className="mb-4">
+            <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-forest-700"><MapPin size={13} /> Recommended NGO locations</p>
+            <LiveMap center={recommendationMapCenter} pins={recommendationMapPins} heightClass="h-64" />
+          </div>
+        )}
+        {recommendations.length > 0 && recommendationPins.length === 0 && (
+          <p className="mb-4 rounded-lg bg-cream-50 p-3 text-xs text-forest-600">
+            Map locations are unavailable because the recommended NGOs have not recorded coordinates.
+          </p>
+        )}
+        {invitationError && <p role="alert" className="mb-3 text-sm text-red-600">{invitationError}</p>}
+        <div className="space-y-3">
           {recommendations.map((recommendation) => (
-            <div key={recommendation.ngoId} className="rounded-lg border border-cream-200 p-3">
+            <article key={recommendation.ngoId} className="rounded-xl border border-cream-200 bg-white p-4">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <p className="font-semibold text-forest-900">{recommendation.organization}</p>
-                  <p className="text-xs text-forest-500">{recommendation.ngoName} · {recommendation.area}</p>
+                  <p className="text-xs text-forest-500">{recommendation.ngoName} · {recommendation.area || 'Area not recorded'}</p>
+                  <Badge tone={recommendation.verified ? 'green' : 'amber'}><ShieldCheck size={12} /> {recommendation.verified ? 'Verified NGO' : 'Verification unavailable'}</Badge>
                 </div>
                 <Badge tone="green">{recommendation.score}% match</Badge>
               </div>
-              <ul className="mt-2 list-disc pl-4 text-xs text-forest-600">
+              <div className="mt-3 grid gap-2 text-xs text-forest-700 sm:grid-cols-2">
+                <p><strong>Distance:</strong> {recommendation.distanceKm === null ? 'Unavailable (coordinates missing)' : `${recommendation.distanceKm} km`}</p>
+                <p><strong>Servings:</strong> {recommendation.availableServings ?? 'Not recorded'} available · {recommendation.requiredServings === null ? 'No servings requirement recorded' : `${recommendation.requiredServings}–${recommendation.requiredServingsMax} required`}</p>
+              </div>
+              <div className="mt-3">
+                <p className="text-xs font-semibold text-forest-800">Food requirements</p>
+                {recommendation.requirements.length > 0 ? (
+                  <ul className="mt-1 space-y-1 text-xs text-forest-600">
+                    {recommendation.requirements.slice(0, 3).map((need) => (
+                      <li key={need.id}>{need.category}: {need.minQuantity}–{need.maxQuantity} {need.unit}{need.neededBy ? ` · needed by ${FMT(need.neededBy)}` : ''}</li>
+                    ))}
+                    {recommendation.requirements.length > 3 && <li>And {recommendation.requirements.length - 3} more open requirement(s)</li>}
+                  </ul>
+                ) : <p className="mt-1 text-xs text-forest-500">No open food requirements listed.</p>}
+              </div>
+              <ul className="mt-3 list-disc space-y-1 pl-4 text-xs text-forest-600">
                 {recommendation.reasons.map((reason) => <li key={reason}>{reason}</li>)}
               </ul>
-            </div>
+              <button
+                type="button"
+                onClick={() => inviteNgoToPickup(recommendation)}
+                disabled={!isVerified || !recommendation.verified || recommendation.invitationStatus === 'pending' || recommendation.invitationStatus === 'accepted' || invitingNgoId !== null}
+                className="btn-primary mt-4 w-full text-xs disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {invitingNgoId === recommendation.ngoId
+                  ? 'Sending invitation...'
+                  : recommendation.invitationStatus === 'pending'
+                    ? 'Invitation sent'
+                    : recommendation.invitationStatus === 'accepted'
+                      ? 'Invitation accepted'
+                      : recommendation.invitationStatus === 'declined' || recommendation.invitationStatus === 'expired' || recommendation.invitationStatus === 'cancelled'
+                        ? 'Invite NGO again'
+                        : 'Request pickup'}
+              </button>
+              <p className="mt-1 text-center text-[11px] text-forest-500">The NGO must accept; you will still review and approve its pickup request.</p>
+            </article>
           ))}
         </div>
       </Modal>
@@ -941,29 +1130,7 @@ export default function DonorDashboard() {
           onClose={() => setCompletedReq(null)}
         />
       )}
-    </div>
-  );
-}
-
-function ImpactStat({
-  label,
-  value,
-  icon: Icon,
-  tone,
-}: {
-  label: string;
-  value: number;
-  icon: typeof Package;
-  tone: 'forest' | 'amber';
-}) {
-  return (
-    <div className="card p-4">
-      <div className="flex items-center gap-1.5 mb-1">
-        <Icon size={15} className={tone === 'forest' ? 'text-forest-600' : 'text-amber-500'} />
-        <span className="text-xs text-forest-500">{label}</span>
-      </div>
-      <p className="text-2xl font-serif font-semibold text-forest-900">{value}</p>
-    </div>
+    </DashboardLayout>
   );
 }
 
