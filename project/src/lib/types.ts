@@ -6,7 +6,11 @@ export type RequestStatus =
   | 'approved'
   | 'volunteer_assigned'
   | 'ready_for_pickup'
+  | 'heading_to_pickup'
+  | 'arrived_at_donor'
   | 'picked_up'
+  | 'in_transit'
+  | 'arrived_at_ngo'
   | 'handover'
   | 'completed'
   | 'declined'
@@ -84,6 +88,15 @@ export interface PickupRequest {
   pickupCode?: string;
   volunteerId?: string | null;
   assignedToMe?: boolean;
+  category?: string;
+  quantity?: number | null;
+  servings?: number | null;
+  unit?: string;
+  distanceKm?: number | null;
+  donorReadyAt?: number | null;
+  ngoArea?: string;
+  ngoLat?: number | null;
+  ngoLng?: number | null;
   offerArea?: string;
   pickupDeadline?: number;
   offerAddress?: string;
@@ -105,6 +118,8 @@ export interface Notification {
   id: string;
   userId: string;
   text: string;
+  messageKey?: string;
+  messageParams?: Record<string, string | number>;
   read: boolean;
   createdAt: number;
   kind: 'info' | 'success' | 'warning';

@@ -12,6 +12,7 @@ import {
 import { Link } from 'react-router-dom';
 import { useApp } from '@/lib/context';
 import Badge from '@/components/Badge';
+import { useI18n } from '@/lib/i18n';
 
 export interface DashboardNavItem {
   label: string;
@@ -45,6 +46,7 @@ export default function DashboardLayout({
   onToastDismiss,
 }: DashboardLayoutProps) {
   const { user } = useApp();
+  const { t } = useI18n();
 
   useEffect(() => {
     if (!toast || !onToastDismiss) return;
@@ -62,11 +64,11 @@ export default function DashboardLayout({
             </span>
             <span>
               <span className="block font-serif text-base font-semibold leading-5 text-forest-950">Sajha Plate</span>
-              <span className="text-[10px] uppercase tracking-[0.12em] text-forest-500">Community workspace</span>
+              <span className="text-[10px] uppercase tracking-[0.12em] text-forest-500">{t('dashboard.workspace')}</span>
             </span>
           </Link>
-          <p className="mb-2 px-3 text-[10px] font-bold uppercase tracking-[0.16em] text-forest-400">Workspace</p>
-          <nav aria-label={`${roleLabel} dashboard navigation`} className="space-y-1">
+          <p className="mb-2 px-3 text-[10px] font-bold uppercase tracking-[0.16em] text-forest-400">{t('dashboard.workspace')}</p>
+          <nav aria-label={`${roleLabel} ${t('dashboard.sections')}`} className="space-y-1">
             {navItems.map((item, index) => {
               const Icon = item.icon ?? defaultIcons[index % defaultIcons.length];
               return (
@@ -89,10 +91,10 @@ export default function DashboardLayout({
             <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-xl bg-white/10">
               <HandHeart size={18} className="text-amber-400" />
             </div>
-            <p className="font-serif text-base font-semibold">Good food goes further.</p>
-            <p className="mt-1 text-xs leading-5 text-cream-100/70">A little care from each of us makes a stronger community.</p>
+            <p className="font-serif text-base font-semibold">{t('dashboard.goodFood')}</p>
+            <p className="mt-1 text-xs leading-5 text-cream-100/70">{t('dashboard.care')}</p>
             <Link to="/how-it-works" className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-amber-300 hover:text-amber-200">
-              How it works <ArrowUpRight size={13} />
+              {t('dashboard.how')} <ArrowUpRight size={13} />
             </Link>
           </div>
         </aside>
@@ -112,7 +114,7 @@ export default function DashboardLayout({
             </div>
           </header>
 
-          <nav aria-label="Dashboard sections" className="-mx-4 mb-5 flex gap-2 overflow-x-auto border-y border-cream-200 bg-white px-4 py-2 sm:-mx-6 sm:px-6 lg:hidden">
+          <nav aria-label={t('dashboard.sections')} className="-mx-4 mb-5 flex gap-2 overflow-x-auto border-y border-cream-200 bg-white px-4 py-2 sm:-mx-6 sm:px-6 lg:hidden">
             {navItems.map((item) => (
               <a key={item.href} href={item.href} className="shrink-0 rounded-lg px-3 py-2 text-xs font-semibold text-forest-700 hover:bg-forest-50">
                 {item.label}
@@ -127,7 +129,7 @@ export default function DashboardLayout({
               </span>
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-forest-900">{user.name}</p>
-                <p className="truncate text-xs text-forest-500">{user.organization || user.role} · {user.area}</p>
+                <p className="truncate text-xs text-forest-500">{user.organization || t(`roles.${user.role}`)} · {user.area}</p>
               </div>
             </div>
           )}
@@ -140,7 +142,7 @@ export default function DashboardLayout({
             <HandHeart size={15} />
           </span>
           <span className="flex-1">{toast}</span>
-          <button type="button" onClick={onToastDismiss} aria-label="Dismiss notification" className="text-forest-400 hover:text-forest-800">×</button>
+          <button type="button" onClick={onToastDismiss} aria-label={t('dashboard.dismiss')} className="text-forest-400 hover:text-forest-800">×</button>
         </div>
       )}
     </div>

@@ -13,6 +13,7 @@ import LiveMap from '@/components/LiveMap';
 import PickupTimeline from '@/components/PickupTimeline';
 import DashboardLayout from '@/components/DashboardLayout';
 import DashboardStat from '@/components/DashboardStat';
+import { useI18n } from '@/lib/i18n';
 import {
   Search,
   Map as MapIcon,
@@ -71,9 +72,12 @@ const toLocalInput = (ts: number) => {
 
 export default function NgoDashboard() {
   const { user, refreshMe } = useApp();
+  const { language, t } = useI18n();
   const [offers, setOffers] = useState<FoodOffer[]>([]);
   const [needs, setNeeds] = useState<FoodNeed[]>([]);
   const [requests, setRequests] = useState<PickupRequest[]>([]);
+  const [deliveryCodes, setDeliveryCodes] = useState<Record<string, string>>({});
+  const [deliveryCodeBusy, setDeliveryCodeBusy] = useState<string | null>(null);
   const [invitations, setInvitations] = useState<PickupInvitation[]>([]);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState('');
@@ -123,7 +127,9 @@ export default function NgoDashboard() {
     code: '',
     qty: 0,
     unit: 'kg',
-    greeting: 'Thank you so much for sharing safe surplus food! Every meal reached people in need today.',
+    greeting: language === 'hi'
+      ? 'सुरक्षित बचा हुआ खाना साझा करने के लिए धन्यवाद। आपकी मदद से आज ज़रूरतमंदों तक खाना पहुँचा।'
+      : 'Thank you for sharing safe surplus food. Your kindness helped people receive a meal today.',
     notes: '',
     photo: undefined as string | undefined,
   });
@@ -390,7 +396,9 @@ export default function NgoDashboard() {
         code: '',
         qty: 0,
         unit: 'kg',
-        greeting: 'Thank you so much for sharing safe surplus food! Every meal reached people in need today.',
+        greeting: language === 'hi'
+          ? 'सुरक्षित बचा हुआ खाना साझा करने के लिए धन्यवाद। आपकी मदद से आज ज़रूरतमंदों तक खाना पहुँचा।'
+          : 'Thank you for sharing safe surplus food. Your kindness helped people receive a meal today.',
         notes: '',
         photo: undefined,
       });
@@ -398,6 +406,21 @@ export default function NgoDashboard() {
       setToast('Pickup handover details submitted.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const issueDeliveryCode = async (requestId: string) => {
+    setDeliveryCodeBusy(requestId);
+    setHoErr('');
+    try {
+      const response = await apiFetch(`/api/requests/${requestId}/delivery-code`, { method: 'POST' });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.message || 'Could not generate the delivery code.');
+      setDeliveryCodes((current) => ({ ...current, [requestId]: data.code }));
+    } catch (cause) {
+      setHoErr(cause instanceof Error ? cause.message : 'Could not generate the delivery code.');
+    } finally {
+      setDeliveryCodeBusy(null);
     }
   };
 
@@ -424,24 +447,24 @@ export default function NgoDashboard() {
 
   return (
     <DashboardLayout
-      title="Food sourcing dashboard"
-      subtitle="Find nearby surplus food, manage your requirements, and coordinate pickups."
-      roleLabel="NGO"
+      title={t('dashboard.ngoTitle')}
+      subtitle={t('dashboard.ngoSubtitle')}
+      roleLabel={t('dashboard.ngo')}
       status={<Badge tone={isVerified ? 'green' : 'amber'}><ShieldCheck size={12} /> {isVerified ? 'Verified NGO' : 'Pending verification'}</Badge>}
       actions={
         <>
-          <button onClick={detectMyLocation} disabled={locating} className="btn-secondary text-sm"><Navigation size={14} /> {locating ? 'Locating...' : 'Use my GPS'}</button>
-          <button onClick={() => document.getElementById('ngo-offers')?.scrollIntoView({ behavior: 'smooth' })} className="btn-primary text-sm"><Search size={15} /> Browse food</button>
-          <button onClick={() => setShowNeedForm(true)} disabled={!isVerified} className="btn-accent text-sm"><Plus size={16} /> Post a food need</button>
+          <button onClick={detectMyLocation} disabled={locating} className="btn-secondary text-sm"><Navigation size={14} /> {locating ? t('dashboard.detecting') : t('dashboard.useGps')}</button>
+          <button onClick={() => document.getElementById('ngo-offers')?.scrollIntoView({ behavior: 'smooth' })} className="btn-primary text-sm"><Search size={15} /> {t('dashboard.browse')}</button>
+          <button onClick={() => setShowNeedForm(true)} disabled={!isVerified} className="btn-accent text-sm"><Plus size={16} /> {t('dashboard.postNeed')}</button>
         </>
       }
       navItems={[
-        { label: 'Overview', href: '#ngo-overview' },
-        { label: 'Pickup invitations', href: '#ngo-invitations' },
-        { label: 'Food requirements', href: '#ngo-needs' },
-        { label: 'Browse food', href: '#ngo-offers' },
-        { label: 'Pickup requests', href: '#ngo-requests' },
-        { label: 'Recent activity', href: '#ngo-activity' },
+        { label: t('dashboard.overview'), href: '#ngo-overview' },
+        { label: t('dashboard.invitations'), href: '#ngo-invitations' },
+        { label: t('dashboard.requirements'), href: '#ngo-needs' },
+        { label: t('dashboard.browse'), href: '#ngo-offers' },
+        { label: t('dashboard.pickupRequests'), href: '#ngo-requests' },
+        { label: t('dashboard.activity'), href: '#ngo-activity' },
       ]}
       toast={toast}
       onToastDismiss={dismissToast}
@@ -451,26 +474,25 @@ export default function NgoDashboard() {
         <div className="card p-4 mb-6 bg-amber-400/10 border-amber-400/30 flex items-start gap-3">
           <ShieldCheck size={18} className="text-amber-600 mt-0.5 shrink-0" />
           <p className="text-sm text-forest-700">
-            Your NGO account is currently <strong>pending admin verification</strong>. You can explore the live map
-            below, and once verified you will be able to request food pickups.
+            {t('dashboard.ngoVerification')}
           </p>
         </div>
       )}
 
       <section id="ngo-overview" className="mb-7 scroll-mt-24">
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
-          <DashboardStat label="Available food offers" value={openOffers.length} detail="Open community listings" icon={Package} loading={loading} />
-          <DashboardStat label="Nearby donations" value={nearbyOffers.length} detail="Within 10 km of your area" icon={MapPin} tone="orange" loading={loading} />
-          <DashboardStat label="AI recommended donations" value={recommendedOffers.length} detail={myOpenNeed ? `Ranked for ${myOpenNeed.category}` : 'Ranked by nearby availability'} icon={Sparkles} tone="blue" loading={loading} />
-          <DashboardStat label="Active pickup requests" value={activeRequests.length} detail="Pickup coordination in progress" icon={ClipboardList} tone="orange" loading={loading} />
-          <DashboardStat label="Completed pickups" value={completedRequests.length} detail="Confirmed handovers" icon={Check} loading={loading} />
+          <DashboardStat label={t('dashboard.ngoOverview')} value={openOffers.length} detail={t('dashboard.openListings')} icon={Package} loading={loading} />
+          <DashboardStat label={t('dashboard.nearby')} value={nearbyOffers.length} detail={t('dashboard.withinDistance')} icon={MapPin} tone="orange" loading={loading} />
+          <DashboardStat label={t('dashboard.recommended')} value={recommendedOffers.length} detail={myOpenNeed ? `${myOpenNeed.category} ${t('dashboard.recommended')}` : t('dashboard.openListings')} icon={Sparkles} tone="blue" loading={loading} />
+          <DashboardStat label={t('dashboard.activePickups')} value={activeRequests.length} detail={t('dashboard.progress')} icon={ClipboardList} tone="orange" loading={loading} />
+          <DashboardStat label={t('dashboard.completePickups')} value={completedRequests.length} detail={t('dashboard.confirmedHandovers')} icon={Check} loading={loading} />
         </div>
         {categoryTotals.length > 0 && (
           <div className="mt-4 rounded-2xl border border-cream-200 bg-white p-5 shadow-soft">
             <div className="mb-4 flex items-center justify-between gap-3">
               <div>
-                <h2 className="font-serif text-lg font-semibold text-forest-900">Available donation categories</h2>
-                <p className="text-xs text-forest-500">Current live offers, grouped by food category.</p>
+                <h2 className="font-serif text-lg font-semibold text-forest-900">{t('dashboard.categories')}</h2>
+                <p className="text-xs text-forest-500">{t('dashboard.categoriesDetail')}</p>
               </div>
               <Utensils size={18} className="text-forest-500" />
             </div>
@@ -488,13 +510,13 @@ export default function NgoDashboard() {
 
       <section id="ngo-invitations" className="mb-7 scroll-mt-24">
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <h2 className="font-serif text-lg font-semibold text-forest-900">Pickup invitations</h2>
+          <h2 className="font-serif text-lg font-semibold text-forest-900">{t('dashboard.invitations')}</h2>
           {pendingInvitations.length > 0 && <Badge tone="amber">{pendingInvitations.length} pending</Badge>}
-          <p className="text-xs text-forest-500">A donor invitation is optional. Accepting creates a pending pickup request; the donor must still approve it.</p>
+          <p className="text-xs text-forest-600">{t('dashboard.invitationHelp')}</p>
         </div>
         {invitationError && <p role="alert" className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{invitationError}</p>}
         {invitations.length === 0 ? (
-          <EmptyState icon={<HeartHandshake size={24} />} title="No pickup invitations yet" message="Donor invitations for food offers will appear here." />
+          <EmptyState icon={<HeartHandshake size={24} />} title={t('dashboard.noInvitations')} message={t('dashboard.noInvitationsMessage')} />
         ) : (
           <div className="space-y-3">
             {invitations.map((invitation) => (
@@ -529,7 +551,7 @@ export default function NgoDashboard() {
                     </button>
                   </div>
                 ) : invitation.status === 'accepted' ? (
-                  <p className="mt-3 text-xs font-medium text-forest-700">Pickup request sent. Waiting for the donor to review and approve.</p>
+                  <p className="mt-3 text-xs font-medium text-forest-700">{t('dashboard.invitationSent')}</p>
                 ) : null}
               </article>
             ))}
@@ -568,8 +590,8 @@ export default function NgoDashboard() {
         </section>
         ) : (
           <div className="mb-1 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-forest-200 bg-white p-4">
-            <div><h2 className="font-serif font-semibold text-forest-900">Your food requirements</h2><p className="text-xs text-forest-500">Post a need to improve relevant donation recommendations.</p></div>
-            <button onClick={() => setShowNeedForm(true)} disabled={!isVerified} className="btn-secondary text-xs"><Plus size={14} /> Add requirement</button>
+            <div><h2 className="font-serif font-semibold text-forest-900">{t('dashboard.requirements')}</h2><p className="text-xs text-forest-500">{t('dashboard.requirementsHelp')}</p></div>
+            <button onClick={() => setShowNeedForm(true)} disabled={!isVerified} className="btn-secondary text-xs"><Plus size={14} /> {t('dashboard.addRequirement')}</button>
           </div>
         )}
       </section>
@@ -578,7 +600,7 @@ export default function NgoDashboard() {
         <section className="card p-4 mb-8">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <h2 className="font-serif text-lg font-semibold text-forest-900">Need planning estimate</h2>
+              <h2 className="font-serif text-lg font-semibold text-forest-900">{t('dashboard.planning')}</h2>
               <p className="mt-1 text-xs text-forest-600">{forecast.notice}</p>
             </div>
             <Badge tone={forecast.historyAvailable ? 'blue' : 'amber'}>
@@ -606,10 +628,10 @@ export default function NgoDashboard() {
         <section className="mb-8 rounded-2xl border border-forest-200 bg-forest-50/60 p-4 sm:p-5" aria-labelledby="ngo-recommendations-title">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 id="ngo-recommendations-title" className="flex items-center gap-2 font-serif text-lg font-semibold text-forest-900"><Sparkles size={17} className="text-amber-500" /> Recommended food donations</h2>
+              <h2 id="ngo-recommendations-title" className="flex items-center gap-2 font-serif text-lg font-semibold text-forest-900"><Sparkles size={17} className="text-amber-500" /> {t('dashboard.recommendedDonations')}</h2>
               <p className="mt-1 text-xs text-forest-600">{myOpenNeed ? `Ranked against your ${myOpenNeed.category} food requirement.` : 'Ranked by proximity until you post a food requirement.'}</p>
             </div>
-            <button type="button" onClick={() => { setSort(myOpenNeed ? 'match' : 'distance'); document.getElementById('ngo-offers')?.scrollIntoView({ behavior: 'smooth' }); }} className="btn-ghost text-xs">Browse all offers <ExternalLink size={13} /></button>
+            <button type="button" onClick={() => { setSort(myOpenNeed ? 'match' : 'distance'); document.getElementById('ngo-offers')?.scrollIntoView({ behavior: 'smooth' }); }} className="btn-ghost text-xs">{t('dashboard.browseAll')} <ExternalLink size={13} /></button>
           </div>
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {recommendedOffers.slice(0, 3).map((offer) => (
@@ -619,7 +641,7 @@ export default function NgoDashboard() {
                   <Badge tone="green">{myOpenNeed && user ? `${matchScore(offer, myOpenNeed, user).score}%` : `${distanceKm(ngoCoords, offer)} km`}</Badge>
                 </div>
                 <p className="mt-3 text-xs text-forest-600">{offer.category} · {offer.quantity} {offer.unit} · ~{offer.servings} servings</p>
-                <button type="button" onClick={() => setSelectedOffer(offer)} className="btn-primary mt-3 w-full text-xs">View & request pickup</button>
+                <button type="button" onClick={() => setSelectedOffer(offer)} className="btn-primary mt-3 w-full text-xs">{t('dashboard.viewRequest')}</button>
               </article>
             ))}
           </div>
@@ -630,7 +652,7 @@ export default function NgoDashboard() {
       <section id="ngo-offers" className="mb-8 scroll-mt-24">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <h2 className="font-serif text-lg font-semibold text-forest-900 flex items-center gap-2">
-            <HandHeart size={18} className="text-forest-600" /> Available surplus food nearby
+            <HandHeart size={18} className="text-forest-600" /> {t('dashboard.availableFood')}
           </h2>
           <div className="flex items-center bg-cream-100 rounded-lg p-1">
             <button
@@ -639,7 +661,7 @@ export default function NgoDashboard() {
                 view === 'map' ? 'bg-white text-forest-900 shadow-soft' : 'text-forest-600'
               }`}
             >
-              <MapIcon size={14} /> Live Map
+              <MapIcon size={14} /> {t('dashboard.liveMap')}
             </button>
             <button
               onClick={() => setView('list')}
@@ -647,7 +669,7 @@ export default function NgoDashboard() {
                 view === 'list' ? 'bg-white text-forest-900 shadow-soft' : 'text-forest-600'
               }`}
             >
-              <List size={14} /> Cards
+              <List size={14} /> {t('dashboard.cards')}
             </button>
           </div>
         </div>
@@ -658,19 +680,19 @@ export default function NgoDashboard() {
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-forest-400" />
             <input
               className="input pl-9"
-              placeholder="Search food title, donor, area..."
+              placeholder={t('dashboard.searchFood')}
               value={q}
               onChange={(e) => setQ(e.target.value)}
             />
           </div>
           <select className="input max-w-[150px]" value={cat} onChange={(e) => setCat(e.target.value)}>
-            <option value="">All categories</option>
+            <option value="">{t('dashboard.allCategories')}</option>
             {CATEGORIES.map((c) => (
               <option key={c}>{c}</option>
             ))}
           </select>
           <select className="input max-w-[150px]" value={area} onChange={(e) => setArea(e.target.value)}>
-            <option value="">All areas</option>
+            <option value="">{t('dashboard.allAreas')}</option>
             {AREAS.map((a) => (
               <option key={a.name}>{a.name}</option>
             ))}
@@ -680,10 +702,10 @@ export default function NgoDashboard() {
             value={sort}
             onChange={(e) => setSort(e.target.value as typeof sort)}
           >
-            <option value="distance">Sort: Nearest first</option>
-            <option value="deadline">Sort: Urgent deadline</option>
-            <option value="recent">Sort: Most recent</option>
-            <option value="match">Sort: Need match</option>
+            <option value="distance">{t('dashboard.sortDistance')}</option>
+            <option value="deadline">{t('dashboard.sortDeadline')}</option>
+            <option value="recent">{t('dashboard.sortRecent')}</option>
+            <option value="match">{t('dashboard.sortMatch')}</option>
           </select>
           {(q || cat || area) && (
             <button
@@ -694,17 +716,17 @@ export default function NgoDashboard() {
               }}
               className="btn-ghost text-sm"
             >
-              <X size={14} /> Clear
+              <X size={14} /> {t('dashboard.clear')}
             </button>
           )}
         </div>
 
         {loading ? (
-          <div className="card p-6 text-sm text-forest-500">Loading live food offers...</div>
+          <div className="card p-6 text-sm text-forest-500" role="status">{t('dashboard.loadingFood')}</div>
         ) : availableOffers.length === 0 ? (
           <EmptyState
             icon={<Search size={26} />}
-            title="No available food offers right now"
+            title={t('dashboard.noFood')}
             message="Once a verified donor posts surplus food, it will appear on the live map with distance in km."
           />
         ) : view === 'map' ? (
@@ -775,13 +797,13 @@ export default function NgoDashboard() {
 
       {/* My pickup requests */}
       <section id="ngo-requests" className="mb-8 scroll-mt-24">
-        <h2 className="font-serif text-lg font-semibold text-forest-900 mb-1">Active pickup requests & history</h2>
-        <p className="mb-3 text-xs text-forest-500">Follow each pickup from donor approval through completed handover.</p>
+        <h2 className="font-serif text-lg font-semibold text-forest-900 mb-1">{t('dashboard.requestHistory')}</h2>
+        <p className="mb-3 text-xs text-forest-500">{t('dashboard.requestHistoryHelp')}</p>
         {requests.length === 0 ? (
           <EmptyState
             icon={<HeartHandshake size={26} />}
-            title="No pickup requests yet"
-            message="Select any food offer on the map or list above to send a pickup request to the donor."
+            title={t('dashboard.noPickupRequests')}
+            message={t('dashboard.noRequestsMessage')}
           />
         ) : (
           <div className="space-y-3">
@@ -802,7 +824,7 @@ export default function NgoDashboard() {
                           ? 'amber'
                           : ['approved', 'volunteer_assigned'].includes(r.status)
                           ? 'blue'
-                          : ['ready_for_pickup', 'picked_up'].includes(r.status)
+                          : ['ready_for_pickup', 'heading_to_pickup', 'arrived_at_donor', 'picked_up', 'in_transit', 'arrived_at_ngo'].includes(r.status)
                           ? 'green'
                           : r.status === 'handover'
                           ? 'amber'
@@ -811,35 +833,32 @@ export default function NgoDashboard() {
                           : 'red'
                       }
                     >
-                      {labelReq(r.status)}
+                      {labelReq(r.status, t)}
                     </Badge>
                   </div>
 
                   {r.status === 'volunteer_assigned' && (
                     <p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
-                      A volunteer accepted this pickup. The donor still needs to mark the food ready.
+                      {t('volunteer.volunteerAssignedWaiting')}
                     </p>
                   )}
 
-                  {['approved', 'ready_for_pickup', 'picked_up'].includes(r.status) && (
+                  {['approved', 'ready_for_pickup', 'heading_to_pickup', 'arrived_at_donor', 'picked_up'].includes(r.status) && (
                     <div className="mt-3 p-4 rounded-xl bg-forest-50 border border-forest-200 space-y-2">
-                      <p className="text-sm text-forest-800 flex items-center gap-1.5">
-                        <KeyRound size={14} /> Pickup verification code:{' '}
-                        <span className="font-mono font-bold tracking-wider">{r.pickupCode}</span>
-                      </p>
+                      {!r.volunteerId && <p className="text-xs text-forest-700">{t('volunteer.directPickupCodeHelp')}</p>}
                       {offer?.address && (
                         <p className="text-xs text-forest-700">
-                          <strong>Exact pickup address:</strong> {offer.address} ({offer.area})
+                          <strong>{t('volunteer.pickupAddress')}:</strong> {offer.address} ({offer.area})
                         </p>
                       )}
                       {offer?.donorPhone && (
                         <p className="text-xs text-forest-700">
-                          <strong>Donor phone:</strong> {offer.donorPhone}
+                          <strong>{t('dashboard.donorPhone')}:</strong> {offer.donorPhone}
                         </p>
                       )}
                       {r.status === 'picked_up' && (
                         <p className="text-xs font-medium text-forest-700">
-                          Volunteer collection is confirmed. Submit the quantity and handover details.
+                          {t('volunteer.collectionConfirmed')}
                         </p>
                       )}
                       <div className="flex flex-wrap gap-2 pt-2">
@@ -850,10 +869,10 @@ export default function NgoDashboard() {
                             rel="noreferrer"
                             className="btn-secondary text-xs flex items-center gap-1"
                           >
-                            <ExternalLink size={13} /> Open Directions in Maps
+                            <ExternalLink size={13} /> {t('dashboard.directions')}
                           </a>
                         )}
-                        {(!r.volunteerId || r.status === 'picked_up') && (
+                        {!r.volunteerId && r.status === 'ready_for_pickup' && (
                           <button
                             onClick={() => {
                               setHandoverReq(r);
@@ -867,18 +886,41 @@ export default function NgoDashboard() {
                             }}
                             className="btn-primary text-xs flex items-center gap-1"
                           >
-                            <Camera size={13} /> Submit handover details
+                            <Camera size={13} /> {t('volunteer.submitDirectHandover')}
                           </button>
                         )}
                       </div>
                     </div>
                   )}
 
+                  {r.volunteerId && ['heading_to_pickup', 'arrived_at_donor', 'in_transit', 'arrived_at_ngo'].includes(r.status) && (
+                    <p className="mt-3 rounded-lg bg-cream-50 p-3 text-xs text-forest-700">{t('volunteer.reportedStatusInfo')}</p>
+                  )}
+                  {r.status === 'arrived_at_ngo' && r.volunteerId && (
+                    <div className="mt-3 rounded-xl border border-forest-200 bg-forest-50 p-4">
+                      {hoErr && <p role="alert" className="mb-2 text-sm text-red-700">{hoErr}</p>}
+                      {deliveryCodes[r.id] ? (
+                        <p className="text-sm text-forest-800">
+                          <KeyRound size={14} className="mr-1 inline" aria-hidden="true" /> {t('volunteer.deliveryCode')}: <span className="font-mono font-bold tracking-wider">{deliveryCodes[r.id]}</span>
+                        </p>
+                      ) : (
+                        <button type="button" disabled={deliveryCodeBusy === r.id} onClick={() => issueDeliveryCode(r.id)} className="btn-primary text-sm">
+                          <KeyRound size={14} aria-hidden="true" /> {deliveryCodeBusy === r.id ? t('dashboard.update') : t('volunteer.issueDeliveryCode')}
+                        </button>
+                      )}
+                      <p className="mt-2 text-xs text-forest-600">{t('volunteer.shareDeliveryCode')}</p>
+                    </div>
+                  )}
+                  {r.volunteerId && ['in_transit', 'arrived_at_ngo'].includes(r.status) && (
+                    <div className="mt-3 rounded-lg bg-cream-50 p-3 text-xs text-forest-700">
+                      <strong>{t('volunteer.progress')}:</strong> {labelReq(r.status, t)}
+                      <p className="mt-1">{t('volunteer.latestReportedStatus')}</p>
+                    </div>
+                  )}
+
                   {r.status === 'handover' && (
                     <div className="mt-3 p-3 rounded-lg bg-amber-400/10 border border-amber-400/30">
-                      <p className="text-sm text-forest-800">
-                        Collection photo and thank-you greeting sent! Waiting for the donor to confirm final completion.
-                      </p>
+                      <p className="text-sm text-forest-800">{t('volunteer.waitingDonorCompletion')}</p>
                     </div>
                   )}
 
@@ -998,7 +1040,7 @@ export default function NgoDashboard() {
       <Modal
         open={showNeedForm}
         onClose={() => setShowNeedForm(false)}
-        title="Post a food need"
+        title={t('dashboard.needTitle')}
         footer={
           <>
             <button className="btn-secondary" onClick={() => setShowNeedForm(false)}>
@@ -1013,7 +1055,7 @@ export default function NgoDashboard() {
         <form id="need-form" onSubmit={submitNeed} className="space-y-3">
           <div className="grid sm:grid-cols-2 gap-3">
             <div>
-              <label className="label">Category</label>
+              <label className="label">{t('dashboard.category')}</label>
               <select
                 className="input"
                 value={needForm.category}
@@ -1025,7 +1067,7 @@ export default function NgoDashboard() {
               </select>
             </div>
             <div>
-              <label className="label">Unit</label>
+              <label className="label">{t('dashboard.unit')}</label>
               <select
                 className="input"
                 value={needForm.unit}
@@ -1038,7 +1080,7 @@ export default function NgoDashboard() {
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="label">Min quantity</label>
+                <label className="label">{t('dashboard.minQuantity')}</label>
                 <input
                   type="number"
                   min={1}
@@ -1048,7 +1090,7 @@ export default function NgoDashboard() {
                 />
               </div>
               <div>
-                <label className="label">Max quantity</label>
+                <label className="label">{t('dashboard.maxQuantity')}</label>
                 <input
                   type="number"
                   min={1}
@@ -1059,7 +1101,7 @@ export default function NgoDashboard() {
               </div>
             </div>
             <div>
-              <label className="label">Needed by</label>
+              <label className="label">{t('dashboard.neededBy')}</label>
               <input
                 type="datetime-local"
                 className="input"
@@ -1068,7 +1110,7 @@ export default function NgoDashboard() {
               />
             </div>
             <div>
-              <label className="label">Area</label>
+              <label className="label">{t('dashboard.locality')}</label>
               <select
                 className="input"
                 value={needForm.area}
@@ -1080,7 +1122,7 @@ export default function NgoDashboard() {
               </select>
             </div>
             <div className="sm:col-span-2">
-              <label className="label">Notes</label>
+              <label className="label">{t('dashboard.notes')}</label>
               <textarea
                 className="input"
                 rows={2}
@@ -1098,14 +1140,14 @@ export default function NgoDashboard() {
       <Modal
         open={!!handoverReq}
         onClose={() => setHandoverReq(null)}
-        title="Confirm Food Collection & Thank the Donor"
+        title={t('dashboard.thankDonor')}
         footer={
           <>
             <button className="btn-secondary" onClick={() => setHandoverReq(null)}>
               Cancel
             </button>
             <button disabled={submitting} className="btn-primary" form="ho-form" type="submit">
-              {submitting ? 'Submitting...' : 'Submit Collection & Greeting'}
+              {submitting ? t('dashboard.saving') : t('dashboard.submitHandover')}
             </button>
           </>
         }
@@ -1128,7 +1170,7 @@ export default function NgoDashboard() {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="label">Actual quantity collected</label>
+              <label className="label">{t('dashboard.actualQuantity')}</label>
               <input
                 type="number"
                 min={0.5}
@@ -1139,7 +1181,7 @@ export default function NgoDashboard() {
               />
             </div>
             <div>
-              <label className="label">Unit</label>
+              <label className="label">{t('dashboard.unit')}</label>
               <select
                 className="input"
                 value={handover.unit}
@@ -1154,19 +1196,19 @@ export default function NgoDashboard() {
 
           <div>
             <label className="label flex items-center gap-1.5">
-              <Heart size={14} className="text-amber-500 fill-amber-500" /> Heartfelt thank-you greeting for the donor
+              <Heart size={14} className="text-amber-600 fill-amber-500" /> {t('dashboard.thankYou')}
             </label>
             <textarea
               className="input"
               rows={2}
               value={handover.greeting}
               onChange={(e) => setHandover({ ...handover, greeting: e.target.value })}
-              placeholder="Write a warm message thanking the donor..."
+              placeholder={t('dashboard.thankYou')}
             />
           </div>
 
           <div>
-            <label className="label">Upload collection / distribution photo</label>
+            <label className="label">{t('dashboard.photo')}</label>
             <label className="input cursor-pointer flex items-center gap-2 text-forest-600 hover:bg-cream-50">
               <Camera size={16} /> {handover.photo ? 'Change uploaded photo' : 'Choose photo from device'}
               <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={onPhoto} />
@@ -1181,7 +1223,7 @@ export default function NgoDashboard() {
           </div>
 
           <div>
-            <label className="label">Additional handover remarks (optional)</label>
+            <label className="label">{t('dashboard.notes')} (optional)</label>
             <input
               className="input"
               value={handover.notes}
@@ -1217,17 +1259,21 @@ export default function NgoDashboard() {
   );
 }
 
-function labelReq(s: PickupRequest['status']) {
+function labelReq(s: PickupRequest['status'], t: (key: string) => string) {
   return {
-    pending: 'Request sent',
-    approved: 'Approved for pickup',
-    volunteer_assigned: 'Volunteer assigned',
-    ready_for_pickup: 'Ready for pickup',
-    picked_up: 'Picked up',
-    handover: 'Collection submitted',
-    completed: 'Completed',
-    declined: 'Declined',
-    cancelled: 'Cancelled',
+    pending: t('status.pending'),
+    approved: t('dashboard.approved'),
+    volunteer_assigned: t('dashboard.volunteerAssigned'),
+    ready_for_pickup: t('dashboard.readyForPickup'),
+    heading_to_pickup: t('dashboard.headingToPickup'),
+    arrived_at_donor: t('dashboard.arrivedAtDonor'),
+    picked_up: t('dashboard.pickedUp'),
+    in_transit: t('dashboard.inTransit'),
+    arrived_at_ngo: t('dashboard.arrivedAtNgo'),
+    handover: t('dashboard.handover'),
+    completed: t('dashboard.completed'),
+    declined: t('dashboard.declined'),
+    cancelled: t('dashboard.cancelled'),
   }[s];
 }
 

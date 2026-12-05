@@ -13,10 +13,12 @@ import {
   Heart,
 } from 'lucide-react';
 import EmptyState from '@/components/EmptyState';
+import { useI18n } from '@/lib/i18n';
 
-const fmt = (n: number | string) => typeof n === 'number' ? n.toLocaleString() : n;
+const fmt = (n: number | string, language: string) => typeof n === 'number' ? n.toLocaleString(language === 'hi' ? 'hi-IN' : 'en-IN') : n;
 
 export default function Impact() {
+  const { language, t } = useI18n();
   const [records, setRecords] = useState<DonationRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -50,10 +52,10 @@ export default function Impact() {
   }, [records]);
 
   const cards = [
-    { icon: HandHeart, label: 'Completed donations', value: totals.totalDonations, suffix: '', tone: 'forest' as const },
-    { icon: Utensils, label: 'Estimated servings recorded', value: totals.mealsServed, suffix: '', tone: 'amber' as const },
-    { icon: Package, label: 'Completed quantity by unit', value: totals.quantitySummary, suffix: '', tone: 'forest' as const },
-    { icon: HeartHandshake, label: 'Partner NGOs served', value: totals.activeNgos, suffix: '', tone: 'amber' as const },
+    { icon: HandHeart, label: t('impact.donations'), value: totals.totalDonations, suffix: '', tone: 'forest' as const },
+    { icon: Utensils, label: t('impact.servings'), value: totals.mealsServed, suffix: '', tone: 'amber' as const },
+    { icon: Package, label: t('impact.quantity'), value: totals.quantitySummary, suffix: '', tone: 'forest' as const },
+    { icon: HeartHandshake, label: t('impact.ngos'), value: totals.activeNgos, suffix: '', tone: 'amber' as const },
   ];
 
   const storiesWithGreetingOrPhoto = useMemo(
@@ -65,17 +67,16 @@ export default function Impact() {
     <div className="max-w-6xl mx-auto px-4 py-12">
       <div className="text-center mb-8">
         <span className="badge bg-forest-100 text-forest-700 mb-3">
-          <Award size={13} /> Verified Community Impact
+          <Award size={13} /> {t('impact.badge')}
         </span>
         <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-forest-900">
-          Every surplus plate shared counts
+          {t('impact.title')}
         </h1>
         <p className="text-forest-600 mt-3 max-w-2xl mx-auto text-sm">
-          Live figures recorded from donor-confirmed surplus food handovers coordinated between donors and partner NGOs on
-          Sajha Plate.
+          {t('impact.intro')}
         </p>
         <p className="mx-auto mt-2 max-w-2xl text-xs text-forest-500">
-          Serving counts are estimates entered during offer creation; food quantities remain separated by unit and are not converted into environmental claims.
+          {t('impact.estimateNote')}
         </p>
       </div>
 
@@ -90,7 +91,7 @@ export default function Impact() {
               <c.icon size={20} />
             </div>
             <p className="text-2xl sm:text-3xl font-serif font-semibold text-forest-900">
-              {fmt(c.value)}
+              {fmt(c.value, language)}
               {c.suffix ?? ''}
             </p>
             <p className="text-xs text-forest-500 mt-1">{c.label}</p>
@@ -102,7 +103,7 @@ export default function Impact() {
       {storiesWithGreetingOrPhoto.length > 0 && (
         <section className="mt-10">
           <h2 className="font-serif text-xl font-semibold text-forest-900 mb-4 flex items-center gap-2">
-            <Heart size={20} className="text-amber-500 fill-amber-500" /> Community gratitude & distribution highlights
+            <Heart size={20} className="text-amber-600 fill-amber-500" /> {t('impact.stories')}
           </h2>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {storiesWithGreetingOrPhoto.map((r) => (
@@ -118,10 +119,10 @@ export default function Impact() {
                 )}
                 <div className="p-4 flex-1 flex flex-col">
                   <p className="text-xs font-semibold text-amber-700">
-                    {r.ngoOrg} thanked {r.donorOrg}
+                    {language === 'hi' ? `${r.ngoOrg} ने ${r.donorOrg} को धन्यवाद दिया` : `${r.ngoOrg} thanked ${r.donorOrg}`}
                   </p>
                   <p className="font-serif font-semibold text-forest-900 mt-0.5">
-                    {r.title} ({r.quantity} {r.unit} · ~{r.servings} meals)
+                    {r.title} ({r.quantity} {r.unit} · ~{r.servings} {t('impact.servings')})
                   </p>
                   {r.ngoGreeting && (
                     <p className="text-xs italic text-forest-700 mt-2 bg-cream-50 p-2.5 rounded-lg border border-cream-200">
@@ -129,7 +130,7 @@ export default function Impact() {
                     </p>
                   )}
                   <p className="text-[11px] text-forest-400 mt-auto pt-3 font-mono">
-                    {r.id} · {new Date(r.completedAt).toLocaleDateString()}
+                    {r.id} · {new Date(r.completedAt).toLocaleDateString(language === 'hi' ? 'hi-IN' : 'en-IN')}
                   </p>
                 </div>
               </div>
@@ -141,21 +142,21 @@ export default function Impact() {
       <div className="mt-10">
         <div className="flex items-center justify-between mb-4">
           <h2 className="font-serif text-xl font-semibold text-forest-900 flex items-center gap-2">
-            <TrendingUp size={20} className="text-forest-600" /> Verified donation ledger
+            <TrendingUp size={20} className="text-forest-600" /> {t('impact.ledger')}
           </h2>
-          <span className="text-xs text-forest-500">Live SQLite records</span>
+          <span className="text-xs text-forest-600">{t('impact.liveRecords')}</span>
         </div>
 
         {loading ? (
-          <div className="card p-6 text-sm text-forest-500">Loading verified impact records...</div>
+          <div className="card p-6 text-sm text-forest-500" role="status">{t('impact.loading')}</div>
         ) : records.length === 0 ? (
           <EmptyState
             icon={<HandHeart size={26} />}
-            title="No completed donations recorded yet"
-            message="Once a verified donor and NGO complete a food handover, the certified record appears here automatically."
+            title={t('impact.noRecords')}
+            message={t('impact.noRecordsDesc')}
             action={
               <Link to="/register" className="btn-primary">
-                Join as Donor, NGO, or Volunteer <ArrowRight size={15} />
+                {t('impact.join')} <ArrowRight size={15} />
               </Link>
             }
           />
@@ -164,11 +165,11 @@ export default function Impact() {
             <table className="w-full text-sm">
               <thead className="bg-cream-100 text-forest-700 text-left">
                 <tr>
-                  <th className="px-4 py-3 font-semibold">Certificate ID</th>
-                  <th className="px-4 py-3 font-semibold">Donor</th>
-                  <th className="px-4 py-3 font-semibold">Receiving NGO</th>
-                  <th className="px-4 py-3 font-semibold">Food & Quantity</th>
-                  <th className="px-4 py-3 font-semibold hidden sm:table-cell">Date</th>
+                  <th className="px-4 py-3 font-semibold">{t('impact.certificate')}</th>
+                  <th className="px-4 py-3 font-semibold">{t('impact.donor')}</th>
+                  <th className="px-4 py-3 font-semibold">{t('impact.ngo')}</th>
+                  <th className="px-4 py-3 font-semibold">{t('impact.food')}</th>
+                  <th className="px-4 py-3 font-semibold hidden sm:table-cell">{t('impact.date')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-cream-200">
@@ -181,7 +182,7 @@ export default function Impact() {
                       {r.title} ({r.quantity} {r.unit})
                     </td>
                     <td className="px-4 py-3 text-forest-600 hidden sm:table-cell">
-                      {new Date(r.completedAt).toLocaleDateString()}
+                      {new Date(r.completedAt).toLocaleDateString(language === 'hi' ? 'hi-IN' : 'en-IN')}
                     </td>
                   </tr>
                 ))}

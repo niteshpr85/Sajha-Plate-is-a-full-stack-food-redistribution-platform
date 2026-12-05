@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { apiFetch, mapApiUser, saveAuthToken, useApp } from '@/lib/context';
 import { Mail, Lock } from 'lucide-react';
+import { useI18n } from '@/lib/i18n';
 
 export default function Login() {
+  const { t } = useI18n();
   const { setSessionUser } = useApp();
   const nav = useNavigate();
   const [email, setEmail] = useState('');
@@ -16,7 +18,7 @@ export default function Login() {
     setErr('');
 
     if (!email.trim() || !password) {
-      setErr('Please enter both email and password.');
+      setErr(t('auth.bothRequired'));
       return;
     }
 
@@ -33,7 +35,7 @@ export default function Login() {
       const data = await res.json();
 
       if (!res.ok || !data.ok) {
-        setErr(data.message || 'Invalid email or password.');
+        setErr(data.message || t('auth.invalidCredentials'));
         return;
       }
 
@@ -42,7 +44,7 @@ export default function Login() {
       setSessionUser(loggedUser);
       nav(`/${loggedUser.role}`);
     } catch {
-      setErr('Could not connect to backend server. Make sure python app.py is running.');
+      setErr(t('auth.connectionError'));
     } finally {
       setLoading(false);
     }
@@ -51,26 +53,26 @@ export default function Login() {
   return (
     <div className="max-w-md mx-auto px-4 py-10">
       <div className="card p-6 sm:p-8">
-        <h1 className="font-serif text-2xl font-semibold text-forest-900 mb-1">Welcome back</h1>
-        <p className="text-sm text-forest-500 mb-5">Log in to your Sajha Plate account.</p>
+        <h1 className="font-serif text-2xl font-semibold text-forest-900 mb-1">{t('auth.welcome')}</h1>
+        <p className="text-sm text-forest-500 mb-5">{t('auth.loginIntro')}</p>
 
         <form onSubmit={submit} className="space-y-4" noValidate>
           <div>
-            <label className="label flex items-center gap-1.5"><Mail size={15} className="text-forest-500" /> Email</label>
-            <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+            <label className="label flex items-center gap-1.5" htmlFor="login-email"><Mail size={15} aria-hidden="true" /> {t('auth.email')}</label>
+            <input id="login-email" autoComplete="email" required className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
           </div>
           <div>
-            <label className="label flex items-center gap-1.5"><Lock size={15} className="text-forest-500" /> Password</label>
-            <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
+            <label className="label flex items-center gap-1.5" htmlFor="login-password"><Lock size={15} aria-hidden="true" /> {t('auth.password')}</label>
+            <input id="login-password" autoComplete="current-password" required className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
           </div>
-          {err && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{err}</p>}
+          {err && <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-300 rounded-lg px-3 py-2">{err}</p>}
           <button type="submit" disabled={loading} className="btn-primary w-full">
-            {loading ? 'Logging in...' : 'Log in'}
+            {loading ? t('auth.loggingIn') : t('auth.login')}
           </button>
         </form>
 
         <p className="text-xs text-forest-500 mt-5 text-center">
-          New here? <Link to="/register" className="font-semibold text-forest-700 underline underline-offset-2">Create an account</Link>
+          {t('auth.newHere')} <Link to="/register" className="font-semibold text-forest-700 underline underline-offset-2">{t('auth.createAccount')}</Link>
         </p>
       </div>
     </div>

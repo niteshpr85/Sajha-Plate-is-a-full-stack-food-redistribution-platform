@@ -14,11 +14,13 @@ import { RotateCcw } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import ChatWidget from '@/components/ChatWidget';
+import { TranslationProvider, useI18n } from '@/lib/i18n';
 
 const AdminDashboard = lazy(() => import('@/pages/AdminDashboard'));
 
 function Shell() {
   const { user, reset } = useApp();
+  const { t } = useI18n();
   const loc = useLocation();
   const nav = useNavigate();
   const [showReset, setShowReset] = useState(false);
@@ -33,8 +35,9 @@ function Shell() {
 
   return (
     <div className="min-h-screen flex flex-col bg-cream-50">
+      <a className="skip-link" href="#main-content">{t('accessibility.skip')}</a>
       <Header />
-      <main className="flex-1">
+      <main id="main-content" className="flex-1" tabIndex={-1}>
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/how-it-works" element={<HowItWorks />} />
@@ -63,18 +66,18 @@ function Shell() {
         <button
           onClick={() => setShowReset(true)}
           className="fixed bottom-4 right-4 z-30 btn-secondary text-xs shadow-card bg-white/90 backdrop-blur"
-          aria-label="Reset demo data"
+          aria-label={t('app.reset')}
         >
-          <RotateCcw size={14} /> Reset demo data
+          <RotateCcw size={14} /> {t('app.reset')}
         </button>
       )}
 
       <ConfirmDialog
         open={showReset}
-        title="Reset demo data?"
-        message="This restores all demo accounts, offers, and records to their original state. Your changes will be lost."
+        title={t('app.resetTitle')}
+        message={t('app.resetMessage')}
         tone="danger"
-        confirmLabel="Reset"
+        confirmLabel={t('app.resetConfirm')}
         onConfirm={() => { reset(); setShowReset(false); nav('/'); }}
         onCancel={() => setShowReset(false)}
       />
@@ -85,10 +88,12 @@ function Shell() {
 
 export default function App() {
   return (
-    <AppProvider>
-      <BrowserRouter>
-        <Shell />
-      </BrowserRouter>
-    </AppProvider>
+    <TranslationProvider>
+      <AppProvider>
+        <BrowserRouter>
+          <Shell />
+        </BrowserRouter>
+      </AppProvider>
+    </TranslationProvider>
   );
 }

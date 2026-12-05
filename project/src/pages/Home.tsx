@@ -17,6 +17,7 @@ import {
 import { apiFetch } from '@/lib/context';
 import type { DonationRecord } from '@/lib/types';
 import { useApp } from '@/lib/context';
+import { useI18n } from '@/lib/i18n';
 
 type RecordsResponse = {
   ok: boolean;
@@ -28,6 +29,7 @@ const formatNumber = (value: number) => value.toLocaleString();
 
 export default function Home() {
   const { user } = useApp();
+  const { t } = useI18n();
   const [records, setRecords] = useState<DonationRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -73,52 +75,48 @@ export default function Home() {
       .join(' · ');
 
     return [
-      { label: 'Completed donations', value: formatNumber(records.length), icon: PackageCheck },
-      { label: 'Estimated servings recorded', value: formatNumber(servings), icon: HandHeart },
-      { label: 'Partner NGOs served', value: formatNumber(partnerNgos), icon: HeartHandshake },
-      { label: 'Food shared by unit', value: quantitySummary || '0', icon: Sparkles },
+      { label: t('home.statDonations'), value: formatNumber(records.length), icon: PackageCheck },
+      { label: t('home.statServings'), value: formatNumber(servings), icon: HandHeart },
+      { label: t('home.statNgos'), value: formatNumber(partnerNgos), icon: HeartHandshake },
+      { label: t('home.statQuantity'), value: quantitySummary || '0', icon: Sparkles },
     ];
-  }, [records]);
+  }, [records, t]);
 
   const features = [
     {
       icon: Brain,
-      eyebrow: 'Smarter connections',
-      title: 'AI Smart Matching',
-      description:
-        'Relevant food offers are ranked by need, quantity, area, and timing. People stay in control of every request.',
+      eyebrow: t('home.matchingEyebrow'),
+      title: t('home.featureMatching'),
+      description: t('home.featureMatchingDesc'),
       to: '/register?role=ngo',
-      link: 'Find a match',
+      link: t('home.featureMatchLink'),
       tone: 'green',
     },
     {
       icon: Sparkles,
-      eyebrow: 'Helpful guidance',
-      title: 'AI Food Assistant',
-      description:
-        'Get help with food listings and platform questions. Optional AI assistance is available when configured.',
+      eyebrow: t('home.assistantEyebrow'),
+      title: t('home.featureAssistant'),
+      description: t('home.featureAssistantDesc'),
       to: '/how-it-works',
-      link: 'See how it works',
+      link: t('home.featureAssistantLink'),
       tone: 'orange',
     },
     {
       icon: Users,
-      eyebrow: 'People-powered',
-      title: 'Volunteer Network',
-      description:
-        'Volunteers can join pickup coordination and help donors and NGOs complete a handover together.',
+      eyebrow: t('home.volunteerEyebrow'),
+      title: t('home.featureVolunteer'),
+      description: t('home.featureVolunteerDesc'),
       to: '/register?role=volunteer',
-      link: 'Join as a volunteer',
+      link: t('home.featureVolunteerLink'),
       tone: 'green',
     },
     {
       icon: BarChart3,
-      eyebrow: 'Real, recorded outcomes',
-      title: 'Impact Tracking',
-      description:
-        'Explore completed donation records, estimated servings, and quantities reported separately by unit.',
+      eyebrow: t('home.impactEyebrow'),
+      title: t('home.featureImpact'),
+      description: t('home.featureImpactDesc'),
       to: '/impact',
-      link: 'Explore the impact',
+      link: t('home.featureImpactLink'),
       tone: 'orange',
     },
   ];
@@ -134,36 +132,35 @@ export default function Home() {
               <span className="flex h-5 w-5 items-center justify-center rounded-full bg-forest-100 text-forest-700">
                 <HandHeart size={13} />
               </span>
-              Good food. Shared with care.
+              {t('home.heroTag')}
             </div>
             <h1 className="font-serif text-5xl font-semibold leading-[1.08] tracking-tight text-forest-950 sm:text-6xl lg:text-7xl">
-              A little extra
+              {t('home.headline1')}
               <br />
-              can mean <span className="text-forest-600">a lot.</span>
+              <span className="text-forest-600">{t('home.headline2')}</span>
             </h1>
             <p className="mt-6 max-w-xl text-base leading-7 text-forest-700 sm:text-lg sm:leading-8">
-              Bring good food and good people together. Sajha Plate helps donors and community organizations coordinate
-              surplus food pickups—so more of what we make can be shared.
+              {t('home.intro')}
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Link to="/register?role=donor" className="btn-primary min-h-12 justify-center px-6 text-sm">
-                Donate food <ArrowRight size={17} />
+                {t('home.donate')} <ArrowRight size={17} />
               </Link>
               <Link to="/register?role=ngo" className="btn-secondary min-h-12 justify-center border-forest-300 bg-white px-6 text-sm hover:bg-forest-50">
-                Request food <ArrowDownRight size={17} />
+                {t('home.request')} <ArrowDownRight size={17} />
               </Link>
             </div>
             <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-forest-600 sm:text-sm">
-              <span className="inline-flex items-center gap-1.5"><CheckCircle2 size={15} className="text-forest-500" /> Local coordination</span>
-              <span className="inline-flex items-center gap-1.5"><MapPin size={15} className="text-forest-500" /> Community first</span>
+              <span className="inline-flex items-center gap-1.5"><CheckCircle2 size={15} aria-hidden="true" /> {t('home.local')}</span>
+              <span className="inline-flex items-center gap-1.5"><MapPin size={15} aria-hidden="true" /> {t('home.community')}</span>
               {user ? (
-                <span className="font-medium text-forest-700">Welcome back, {user.name}.</span>
+                <span className="font-medium text-forest-700">{t('home.welcome', { name: user.name })}</span>
               ) : (
-                <span>Already a member? <Link to="/login" className="font-semibold text-forest-800 underline underline-offset-2">Log in</Link></span>
+                <span>{t('home.member')} <Link to="/login" className="font-semibold text-forest-800 underline underline-offset-2">{t('home.login')}</Link></span>
               )}
             </div>
             <p className="mt-3 max-w-lg text-xs leading-5 text-forest-500">
-              Donors and NGOs arrange pickup directly. Sajha Plate helps coordinate—it is not a food delivery service.
+              {t('home.notice')}
             </p>
           </div>
 
@@ -172,7 +169,7 @@ export default function Home() {
             <figure className="relative aspect-[1.65/1] overflow-hidden rounded-[1.7rem] bg-cream-100 shadow-card">
               <img
                 src="/donation-hero.jpg"
-                alt="A shared plate of nourishing food passed between caring hands"
+                alt={t('home.imageAlt')}
                 className="h-full w-full object-contain"
                 width="1424"
                 height="752"
@@ -185,14 +182,14 @@ export default function Home() {
                     <HeartHandshake size={21} />
                   </span>
                   <div>
-                    <p className="font-serif text-base font-semibold text-forest-900">A simple way to share more</p>
-                    <p className="mt-1 text-xs leading-5 text-forest-600">Connect local food donors with the organizations serving their community.</p>
+                    <p className="font-serif text-base font-semibold text-forest-900">{t('home.captionTitle')}</p>
+                    <p className="mt-1 text-xs leading-5 text-forest-600">{t('home.captionDesc')}</p>
                   </div>
                 </div>
               </figcaption>
             </figure>
             <div className="absolute -bottom-5 right-4 hidden items-center gap-2 rounded-full border border-cream-200 bg-white px-4 py-2.5 text-xs font-semibold text-forest-700 shadow-card sm:flex lg:-right-4">
-              <Clock3 size={15} className="text-amber-600" /> Shared at the right time
+              <Clock3 size={15} className="text-amber-700" /> {t('home.sharedTime')}
             </div>
           </div>
         </div>
@@ -202,20 +199,20 @@ export default function Home() {
         <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-14 lg:px-8">
           <div className="mb-7 flex flex-col gap-3 sm:mb-8 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-600">Our community, in action</p>
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-700">{t('home.impact')}</p>
               <h2 id="impact-stats-title" className="mt-2 font-serif text-2xl font-semibold text-forest-950 sm:text-3xl">
-                Every handover makes a difference.
+                {t('home.stats')}
               </h2>
             </div>
             <Link to="/impact" className="inline-flex items-center gap-2 text-sm font-semibold text-forest-700 hover:text-forest-900">
-              See all impact <ArrowRight size={16} />
+              {t('home.allImpact')} <ArrowRight size={16} />
             </Link>
           </div>
           {loadError && (
             <div role="status" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/50 bg-amber-50 px-4 py-3 text-sm text-forest-800">
-              <span>Live impact figures are temporarily unavailable.</span>
+              <span>{t('home.impactUnavailable')}</span>
               <button type="button" onClick={() => setRefreshKey((key) => key + 1)} className="font-semibold underline underline-offset-2">
-                Try again
+                {t('home.tryAgain')}
               </button>
             </div>
           )}
@@ -233,19 +230,19 @@ export default function Home() {
             ))}
           </div>
           <p className="mt-4 text-xs leading-5 text-forest-500">
-            Figures come from donor-confirmed records. Servings are estimates; quantities are shown in their original units.
+            {t('home.figures')}
           </p>
         </div>
       </section>
 
       <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-20 lg:px-8" aria-labelledby="features-title">
         <div className="mx-auto mb-9 max-w-2xl text-center sm:mb-12">
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-600">A community-powered platform</p>
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-700">{t('home.featuresEyebrow')}</p>
           <h2 id="features-title" className="mt-3 font-serif text-3xl font-semibold text-forest-950 sm:text-4xl">
-            Small steps. Shared impact.
+            {t('home.featuresTitle')}
           </h2>
           <p className="mt-3 text-sm leading-6 text-forest-600 sm:text-base">
-            Thoughtful tools help people find a match, coordinate a pickup, and see what their community has accomplished.
+            {t('home.featuresIntro')}
           </p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -270,18 +267,18 @@ export default function Home() {
           <div className="absolute -right-12 -top-24 h-72 w-72 rounded-full border-[36px] border-white/5" aria-hidden="true" />
           <div className="relative flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
             <div className="max-w-2xl">
-              <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-400">There is room at the table</p>
-              <h2 className="mt-3 font-serif text-3xl font-semibold text-cream-50 sm:text-4xl">Be part of the good we share.</h2>
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-400">{t('home.footerTag')}</p>
+              <h2 className="mt-3 font-serif text-3xl font-semibold text-cream-50 sm:text-4xl">{t('home.ctaTitle')}</h2>
               <p className="mt-3 text-sm leading-6 text-cream-100/80 sm:text-base">
-                Whether you have food to give, a community to serve, or time to volunteer, you can help make a connection.
+                {t('home.ctaDesc')}
               </p>
             </div>
             <div className="flex shrink-0 flex-col gap-3 sm:flex-row">
               <Link to="/register" className="btn-accent justify-center px-5">
-                Join the community <ArrowRight size={16} />
+                {t('home.ctaJoin')} <ArrowRight size={16} />
               </Link>
               <Link to="/how-it-works" className="btn inline-flex justify-center border border-white/25 bg-white/10 px-5 text-white hover:bg-white/15">
-                How it works
+                {t('home.how')}
               </Link>
             </div>
           </div>

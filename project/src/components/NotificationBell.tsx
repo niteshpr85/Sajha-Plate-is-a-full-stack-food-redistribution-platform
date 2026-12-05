@@ -3,17 +3,11 @@ import { Bell, Clock, CheckCircle2, Info, AlertCircle, X } from 'lucide-react';
 import { apiFetch, useApp } from '@/lib/context';
 import Modal from './Modal';
 import type { Notification } from '@/lib/types';
-
-const fmt = (ts: number) => {
-  const d = Date.now() - ts;
-  if (d < 60_000) return 'just now';
-  if (d < 3600_000) return `${Math.floor(d / 60000)}m ago`;
-  if (d < 86400_000) return `${Math.floor(d / 3600000)}h ago`;
-  return `${Math.floor(d / 86400000)}d ago`;
-};
+import { useI18n } from '@/lib/i18n';
 
 export default function NotificationBell() {
   const { user } = useApp();
+  const { t } = useI18n();
   const userId = user?.id;
   const [open, setOpen] = useState(false);
   const [mine, setMine] = useState<Notification[]>([]);
@@ -42,6 +36,13 @@ export default function NotificationBell() {
     };
   }, [userId, open]);
   const unread = mine.filter((n) => !n.read).length;
+  const formatAge = (timestamp: number) => {
+    const elapsed = Date.now() - timestamp;
+    if (elapsed < 60_000) return t('notifications.time.justNow');
+    if (elapsed < 3_600_000) return t('notifications.time.minutesAgo', { count: Math.floor(elapsed / 60_000) });
+    if (elapsed < 86_400_000) return t('notifications.time.hoursAgo', { count: Math.floor(elapsed / 3_600_000) });
+    return t('notifications.time.daysAgo', { count: Math.floor(elapsed / 86_400_000) });
+  };
 
   const markAllRead = async () => {
     try {
@@ -72,7 +73,7 @@ export default function NotificationBell() {
       <button
         onClick={() => setOpen(true)}
         className="relative p-2 rounded-lg text-forest-700 hover:bg-cream-100 transition-colors"
-        aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`}
+        aria-label={`${t('notifications.button')}${unread ? `, ${t('notifications.unread', { count: unread })}` : ''}`}
       >
         <Bell size={20} />
         {unread > 0 && (
@@ -81,14 +82,14 @@ export default function NotificationBell() {
           </span>
         )}
       </button>
-      <Modal open={open} onClose={() => setOpen(false)} title="Notifications">
+      <Modal open={open} onClose={() => setOpen(false)} title={t('notifications.title')}>
         <div className="flex items-center justify-between mb-3">
           <p className="text-xs text-forest-500 flex items-center gap-1.5">
-            <Info size={13} /> In-app updates only; no SMS or email is sent.
+            <Info size={13} /> {t('notifications.updates')}
           </p>
           {unread > 0 && (
             <button className="text-xs font-semibold text-forest-700 hover:underline" onClick={markAllRead}>
-              Mark all read
+              {t('notifications.markRead')}
             </button>
           )}
         </div>
@@ -97,7 +98,7 @@ export default function NotificationBell() {
           {mine.length === 0 ? (
             <div className="text-center py-10 text-forest-500">
               <Bell size={28} className="mx-auto mb-2 opacity-40" />
-              <p className="text-sm">No notifications yet.</p>
+              <p className="text-sm">{t('notifications.empty')}</p>
             </div>
           ) : (
             mine.map((n) => {
@@ -110,15 +111,15 @@ export default function NotificationBell() {
                 >
                   <Icon size={18} className={`shrink-0 mt-0.5 ${color}`} />
                   <div className="flex-1">
-                    <p className="text-sm text-forest-800">{n.text}</p>
+                    <p className="text-sm text-forest-800">{n.messageKey ? t(n.messageKey, n.messageParams || {}) : n.text}</p>
                     <p className="text-xs text-forest-500 mt-1 flex items-center gap-1">
-                      <Clock size={11} /> {fmt(n.createdAt)}
+                      <Clock size={11} /> {formatAge(n.createdAt)}
                     </p>
                   </div>
                   <button
                     onClick={() => clearOne(n.id)}
                     className="text-forest-400 hover:text-forest-700 p-1"
-                    aria-label="Dismiss"
+                    aria-label={t('notifications.dismiss')}
                   >
                     <X size={14} />
                   </button>

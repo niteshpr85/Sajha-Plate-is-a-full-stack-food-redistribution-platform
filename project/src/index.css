@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -8,11 +8,46 @@
   html {
     scroll-behavior: smooth;
   }
+  html[lang='hi'] body {
+    font-family: 'Noto Sans Devanagari', 'Plus Jakarta Sans', system-ui, sans-serif;
+  }
   body {
     @apply bg-cream-50 text-forest-900 font-sans antialiased;
   }
   :focus-visible {
     @apply outline-none ring-2 ring-amber-500 ring-offset-2 ring-offset-cream-50 rounded;
+    outline: 2px solid #92400e;
+    outline-offset: 3px;
+  }
+  [data-text-size='large'] body {
+    font-size: 1.125rem;
+  }
+  [data-text-size='large'] .text-xs {
+    font-size: 0.875rem;
+    line-height: 1.4rem;
+  }
+  [data-text-size='large'] .text-sm {
+    font-size: 1rem;
+    line-height: 1.6rem;
+  }
+  [data-simple-language='true'] body {
+    line-height: 1.75;
+  }
+  .skip-link {
+    position: fixed;
+    z-index: 100;
+    left: 1rem;
+    top: 1rem;
+    transform: translateY(-200%);
+    padding: 0.75rem 1rem;
+    border-radius: 0.5rem;
+    background: #fff;
+    color: #173a2b;
+    font-weight: 700;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 20%);
+  }
+  .skip-link:focus {
+    transform: translateY(0);
   }
 }
 

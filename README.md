@@ -12,7 +12,7 @@ Sajha Plate is a food donation coordination platform that helps food donors and 
 - **Administrators** can review and verify donor, NGO, and volunteer accounts; inspect offers, requests, and activity; view donation charts; and export completed records as CSV.
 - **NGO planning** uses Pandas and scikit-learn linear regression on the NGO's recorded monthly needs. It shows no fabricated sample data and is not a guarantee or automatic order; sparse history is explicitly marked low-confidence.
 - **Impact page** summarizes donor-confirmed records, keeps food quantities separated by unit, and labels serving counts as estimates.
-- **AI assistant** answers general questions in English or Hindi using optional Google Gemini. Donors can also request optional photo-based listing suggestions.
+- **AI assistant** answers general questions and offers optional photo-based listing suggestions using Google Gemini. Verified donors can create a donation by voice or text in English or Hindi; it asks for missing details one at a time, fills the existing editable form, and requires donor review before the existing offer submission. If browser speech recognition cannot connect, donors may explicitly consent to send a short clip to Gemini for transcription; Sajha Plate does not persist the clip.
 - **Notifications** are persisted in-app updates only; the app does not send SMS or email.
 
 ## Technology
@@ -92,9 +92,9 @@ All API routes are under `/api`.
 | Notifications | `GET /api/notifications`, `PATCH /api/notifications/read`, `DELETE /api/notifications/<id>` |
 | Donation records | `GET /api/records` |
 | Administration | `GET /api/admin/overview`, `GET /api/admin/users`, `PATCH /api/admin/users/<id>/status`, `GET /api/admin/report.csv` |
-| AI assistant | `POST /api/chat`, `POST /api/food-assistant/analyze-photo` (both require `GEMINI_API_KEY`) |
+| AI assistant | `POST /api/chat`, `POST /api/food-assistant/analyze-photo`, `POST /api/food-assistant/voice-donation`, `POST /api/food-assistant/transcribe` (Gemini routes require `GEMINI_API_KEY`; donation routes require a verified donor) |
 
-Photo and chat assistance can be inaccurate. In particular, photo assistance does not evaluate freshness, hygiene, allergens, or whether food is safe to eat. People must verify listing details and make food-safety decisions themselves. Pickup directions use the donor's saved map pin; the app does not track volunteer GPS location.
+AI suggestions can be inaccurate. Donors must review and correct all voice-assisted donation details before publishing. Photo assistance does not evaluate freshness, hygiene, allergens, or whether food is safe to eat. People must make food-safety decisions themselves. Pickup directions use the donor's saved map pin; the app does not track volunteer GPS location.
 
 ## Deploy on Render
 
